@@ -2470,6 +2470,30 @@ fn ui(frame: &mut Frame, app: &mut App) {
     frame.render_stateful_widget(list, left, &mut app.list_state);
 
     if app.editor.is_some() {
+        let [render_area, editor_area] = 
+            Layout::vertical([Constraint::Min(1), Constraint::Percentage(45)]).areas(preview_area);
+        let draft = app
+            .editor
+            .as_ref()
+            .map(|ta| ta.lines().join("\n"))
+            .unwrap_or_default();
+        let expanded = expand_embeds(&draft, &app.notes, 0);
+        let rendered = render_markdown(&expanded, render_area.width.saturating_sub(2) as usize);
+        let max_scroll = rendered.len().saturating_sub(1) as u16;
+        app.preview_scroll = app.preview_scroll.min(max_scroll);
+        let live_title = format!(
+            " Live preview - {}",
+            app.selected_note()
+                .map(|n| n.name.as_str())
+                .unwrap_or("")
+        );
+        frame.render_widget(
+            Paragraph::new(rendered)
+                .block(Block::bordered().title(live_title))
+                .wrap(Wrap { trim: false })
+                .scroll((app.preview_scroll, 0)),
+            render_area,
+        );
         let name = app
             .selected_note()
             .map(|n| n.name.clone())
@@ -2487,7 +2511,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
                     .title(title)
                     .border_style(Style::new().fg(Color::Yellow)),
             );
-            frame.render_widget(&*ta, preview_area);
+            frame.render_widget(&*ta, editor_area);
         }
     } else {
         let (title, content) = match app.selected_note() {
