@@ -102,6 +102,10 @@ struct App {
     status: String,
     confirm_delete: bool,
     prompt_rename: bool,
+    props_open: bool,
+    props_items: Vec<(String, String)>,
+    props_state: ListState,
+    prompt_prop: bool,
     tasks_open: bool,
     tasks: Vec<TaskItem>,
     task_state: ListState,
@@ -225,6 +229,10 @@ impl App {
             status: String::new(),
             confirm_delete: false,
             prompt_rename: false,
+            props_open: false,
+            props_items: Vec::new(),
+            props_state: ListState::default(),
+            prompt_prop: false,
             tasks_open: false,
             tasks: Vec::new(),
             task_state: ListState::default(),
@@ -823,7 +831,7 @@ impl App {
             || self.outline_open
             || self.vault_open
             || self.confirm_delete
-            || self.confirm_delete
+            || self.props_open
     }
 
     fn tick(&mut self) {
@@ -1206,6 +1214,110 @@ impl App {
         self.recent_open = true;
     }
 
+    fn open_props(&mut self) {
+        let content = match self.selected_note() {
+            Some(n) => n.content.clone(),
+            None => {
+                self.status = "No note selected".to_string();
+                return;
+            }
+        };
+        let mut items = Vec::new();
+        if content.starts_with("---") {
+            for line in content.lines().skip(1) {
+                let t = line.trim();
+                if t == "---" {
+                    break;
+                }
+                if t.is_empty() || t.starts_with('-') {
+                    continue;
+                }
+                if let Some((key, value)) = t.split_once(':') {
+                    items.push((key.trim().to_string(), value.trim().to_string()));
+                }
+            }
+        }
+        self.props_items = items;
+        self.props_state.select(if self.props_items.is_empty() {
+            None
+        } else {
+            Some(0)
+        });
+        self.props_open = true;
+        if self.props_items.is_empty() {
+            self.status = "No frontmatter properties in this note".to_string();
+        }
+    }
+
+    fn save_props(&mut self, value: &str) {
+        let Some(idx) = self.selected_note_idx() else {
+            return;
+        };
+        let Some(sel) = self.props_state.selected() else {
+            return;
+        };
+        let mut lines: Vec<String> = self.notes[idx]
+            .content
+            .lines()
+            .map(|s| s.to_string())
+            .collect();
+        let mut end = None;
+        if lines.first().map(|s| s.as_str()) == Some("---") {
+            for (i, l) in lines.iter().enumerate().skip(1) {
+                if l.trim() == "---" {
+                    end = Some(i);
+                    break;
+                }
+            }
+        }
+        if let Some(end) = end {
+            let mut n = 0usize;
+            for l in lines.iter_mut().take(end).skip(1) {
+                let t = l.trim_start();
+                if t.is_empty() || t.starts_with('-') {
+                    continue;
+                }
+                if let Some((key, _)) = t.split_once(':') {
+                    if n == sel {
+                        *l = format!("{}: {}", key.trim(), value);
+                        break;
+                    }
+                    n += 1;
+                }
+            }
+            let mut text =lines.join("\n");
+            text.push('\n');
+            if fs::write(&self.notes[idx].path, text).is_ok() {
+                self.reload();
+                self.open_props();
+                self.status = "Property updated".to_string();
+            } else {
+                self.status = "Could not write note".to_string();
+            }
+        }
+    }
+
+    fn handle_props_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc | KeyCode::Char('q') => self.props_open = false,
+            KeyCode::Down | KeyCode::Char('j') => self.props_state.select_next(),
+            KeyCode::Up | KeyCode::Char('k') => self.props_state.select_previous(),
+            KeyCode::Enter => {
+                let edit = self
+                    .props_state
+                    .selected()
+                    .and_then(|i| self.props_items.get(i))
+                    .map(|(_, v)| v.clone());
+                if let Some(value) = edit {
+                    self.prompt_text = value;
+                    self.prompt_prop = true;
+                    self.prompt_open = true;
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn open_health(&mut self) {
         use std::collections::HashSet;
         let mut names: HashSet<String> = HashSet::new();
@@ -1308,12 +1420,18 @@ impl App {
 
     fn handle_prompt_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Esc => self.prompt_open = false,
+            KeyCode::Esc => {
+                self.prompt_open = false;
+                self.prompt_prop = false;
+            }
             KeyCode::Enter => {
                 let name = std::mem::take(&mut self.prompt_text);
                 self.prompt_open = false;
-                if self.prompt_rename {
-                    self.rename_selected(&name);
+                if self.prompt_prop {
+                    self.prompt_prop = false;
+                    self.save_props(&name);
+                } else if self.prompt_rename {
+                    self.rename_selected(&name); 
                 } else {
                     self.create_note(&name);
                 }
@@ -1556,6 +1674,10 @@ impl App {
             self.handle_trash_key(code);
             return;
         }
+        if self.props_open {
+            self.handle_props_key(code);
+            return;
+        }
         let code = match code {
             KeyCode::Char(c) => self
                 .keymap
@@ -1625,6 +1747,7 @@ impl App {
             KeyCode::Char('T') => self.open_tasks(),
             KeyCode::Char('o') => self.open_recent(),
             KeyCode::Char('u') => self.open_health(),
+            KeyCode::Char('p') => self.open_props(),
             KeyCode::Char('X') => self.open_trash(),
             KeyCode::Char('G') => self.open_vaults(),
             KeyCode::Char('s') => {
@@ -2414,16 +2537,24 @@ fn ui(frame: &mut Frame, app: &mut App) {
         frame.render_stateful_widget(results, results_area, &mut app.switcher_state);
     }
 
-    if app.prompt_open {
+    if app.props_open {
         let area = frame.area();
         let w = area.width * 6 / 10;
-        let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, 3);
+        let h = (app.props_items.len() as u16 + 2)
+            .max(3)
+            .min(area.height.saturating_sub(4));
+        let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, h);
         frame.render_widget(Clear, popup);
-        frame.render_widget(
-            Paragraph::new(format!("{}_", app.prompt_text))
-                .block(Block::bordered().title(" New note name (Enter = create, Esc = cancel ")),
-            popup,
-        );
+        let items: Vec<ListItem> = app
+            .props_items
+            .iter()
+            .map(|(key, value)| ListItem::new(format!("{key}: {value}")))
+            .collect();
+        let list = List::new(items)
+            .block(Block::bordered().title(" Properties - Enter = edit, Esc = cancel "))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+            .highlight_symbol("> ");
+        frame.render_stateful_widget(list, popup, &mut app.props_state);
     }
     
     if app.search_open {
@@ -2432,8 +2563,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
         let h = area.height.saturating_sub(4);
         let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, h);
         frame.render_widget(Clear, popup);
-
-        let [input_area, results_area] =
+        let [input_area, results_area] = 
             Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).areas(popup);
         
         frame.render_widget(
@@ -2441,7 +2571,6 @@ fn ui(frame: &mut Frame, app: &mut App) {
                 .block(Block::bordered().title(" Search all notes ")),
             input_area,
         );
-
         let items: Vec<ListItem> = app
             .search_results
             .iter()
@@ -2456,13 +2585,32 @@ fn ui(frame: &mut Frame, app: &mut App) {
             })
             .collect();
         let title = format!(" {} matches ", app.search_results.len());
-        let results = List::new(items)
+        let list = List::new(items)
             .block(Block::bordered().title(title))
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
-        frame.render_stateful_widget(results, results_area, &mut app.search_state);
+        frame.render_stateful_widget(list, results_area, &mut app.search_state);
     }
 
+    if app.prompt_open {
+        let area = frame.area();
+        let w = area.width * 6 / 10 ;
+        let popup = Rect::new(area.x + (area.width - w) / 2, area.y +2, w, 3);
+        frame.render_widget(Clear, popup);
+        let title = if app.prompt_prop {
+            " Edit property (Enter = save, Esc = cancel) "
+        } else if app.prompt_rename {
+            " Rename note (Enter = save, Esc = cancel) "
+        } else {
+            " New note name (Enter = create, Esc = cancel) "
+        };
+        frame.render_widget(
+            Paragraph::new(format!("{}_", app.prompt_text))
+                .block(Block::bordered().title(title)),
+            popup,
+        );
+    }
+    
     if app.tag_open {
         let area = frame.area();
         let w = area.width * 6 / 10;
@@ -2488,11 +2636,11 @@ fn ui(frame: &mut Frame, app: &mut App) {
                 )
             }
         };
-        let list = List::new(items)
+        let results = List::new(items)
             .block(Block::bordered().title(title))
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
-        frame.render_stateful_widget(list, popup, &mut app.tag_state);
+        frame.render_stateful_widget(results, popup, &mut app.tag_state);
     }
 
     if app.graph_open {
