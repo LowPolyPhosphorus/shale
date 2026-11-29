@@ -106,6 +106,7 @@ struct App {
     props_items: Vec<(String, String)>,
     props_state: ListState,
     prompt_prop: bool,
+    prompt_prop_new: bool,
     tasks_open: bool,
     tasks: Vec<TaskItem>,
     task_state: ListState,
@@ -233,6 +234,7 @@ impl App {
             props_items: Vec::new(),
             props_state: ListState::default(),
             prompt_prop: false,
+            prompt_prop_new: false,
             tasks_open: false,
             tasks: Vec::new(),
             task_state: ListState::default(),
@@ -1249,6 +1251,48 @@ impl App {
         }
     }
 
+    fn add_props(&mut self, spec: &str) {
+        let Some(idx) = self.selected_note_idx() else {
+            return;
+        };
+        let Some((key, value)) = spec.split_once(':') else {
+            self.status = "Use key: value to add a property".to_string();
+            return;
+        };
+        let mut lines: Vec<String> = self.notes[idx]
+            .content
+            .lines()
+            .map(|s| s.to_string())
+            .collect();
+        if lines.first().map(|s| s.as_str()) == Some("---") {
+            let mut end = None;
+            for (i, l) in lines.iter().enumerate().skip(1) {
+                if l.trim() == "---" {
+                    end = Some(i);
+                    break;
+                }
+            }
+            lines.insert(end.unwrap_or(1), format!("{}: {}", key, value.trim()));
+        } else {
+            let mut fresh = vec![
+                "---".to_string(),
+                format!("{}: {}", key, value.trim()),
+                "---".to_string(),
+            ];
+            fresh.extend(lines);
+            lines = fresh;
+        }
+        let mut text = lines.join("\n");
+        text.push('\n');
+        if fs::write(&self.notes[idx].path, text).is_ok() {
+            self.refresh_after_edit();
+            self.open_props();
+            self.status = format!("Added {}", key);
+        } else {
+            self.status = "Could not write note".to_string();
+        }
+    }
+
     fn save_props(&mut self, value: &str) {
         let Some(idx) = self.selected_note_idx() else {
             return;
@@ -1302,6 +1346,12 @@ impl App {
             KeyCode::Esc | KeyCode::Char('q') => self.props_open = false,
             KeyCode::Down | KeyCode::Char('j') => self.props_state.select_next(),
             KeyCode::Up | KeyCode::Char('k') => self.props_state.select_previous(),
+            KeyCode::Char('a') => {
+                self.prompt_text.clear();
+                self.prompt_prop = true;
+                self.prompt_prop_new = true;
+                self.prompt_open = true;
+            }
             KeyCode::Enter => {
                 let edit = self
                     .props_state
@@ -1311,6 +1361,7 @@ impl App {
                 if let Some(value) = edit {
                     self.prompt_text = value;
                     self.prompt_prop = true;
+                    self.prompt_prop_new = false;
                     self.prompt_open = true;
                 }
             }
@@ -1428,8 +1479,14 @@ impl App {
                 let name = std::mem::take(&mut self.prompt_text);
                 self.prompt_open = false;
                 if self.prompt_prop {
+                    let is_new = self.prompt_prop_new;
                     self.prompt_prop = false;
-                    self.save_props(&name);
+                    self.prompt_prop_new = false;
+                    if is_new {
+                        self.add_props(&name);
+                    } else {
+                        self.save_props(&name);
+                    }
                 } else if self.prompt_rename {
                     self.rename_selected(&name); 
                 } else {
@@ -2551,7 +2608,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             .map(|(key, value)| ListItem::new(format!("{key}: {value}")))
             .collect();
         let list = List::new(items)
-            .block(Block::bordered().title(" Properties - Enter = edit, Esc = cancel "))
+            .block(Block::bordered().title(" Properties - Enter = edit, a = add, Esc = close "))
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
         frame.render_stateful_widget(list, popup, &mut app.props_state);
@@ -2598,6 +2655,8 @@ fn ui(frame: &mut Frame, app: &mut App) {
         let popup = Rect::new(area.x + (area.width - w) / 2, area.y +2, w, 3);
         frame.render_widget(Clear, popup);
         let title = if app.prompt_prop {
+            " New property - type key: value (Enter = add, Esc = cancel) "
+        } else if app.prompt_prop {
             " Edit property (Enter = save, Esc = cancel) "
         } else if app.prompt_rename {
             " Rename note (Enter = save, Esc = cancel) "
@@ -2741,6 +2800,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  t               browse tags"),
             Line::from("  g               graph view"),
             Line::from("  u               unresolved links and orphans"),
+            Line::from("  p               frontmatter properties (a adds one)"),
             Line::from("  O               outline (headings of this note)"),
             Line::styled("Write", head),
             Line::from("  e               edit in the app (Ctrl+S save, Esc exit)"),
