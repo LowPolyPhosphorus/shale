@@ -85,6 +85,8 @@ struct App {
     search_query: String,
     search_results: Vec<(usize, usize, String)>,
     search_state: ListState,
+    replace_text: String,
+    replace_focus: bool,
     tag_open: bool,
     tag_list: Vec<(String, Vec<usize>)>,
     tag_stage: Option<usize>,
@@ -213,6 +215,8 @@ impl App {
             search_query: String::new(),
             search_results: Vec::new(),
             search_state: ListState::default(),
+            replace_text: String::new(),
+            replace_focus: false,
             tag_open: false,
             tag_list: Vec::new(),
             tag_stage: None,
@@ -601,6 +605,8 @@ impl App {
     fn open_search(&mut self) {
         self.search_open = true;
         self.search_query.clear();
+        self.replace_text.clear();
+        self.replace_focus = false;
         self.update_search();
     }
 
@@ -626,10 +632,46 @@ impl App {
         });
     }
 
+    fn replace_all(&mut self) {
+        if self.search_query.chars().count() < 2 {
+            self.status = "Type at least 2 characters to replace".to_string();
+            return;
+        }
+        let re = Regex::new(&format!("(?i){}", regex::escape(&self.search_query))).unwrap();
+        let mut count = 0usize;
+        let mut files = 0usize;
+        for i in 0..self.notes.len() {
+            let text = self.notes[i].content.clone();
+            let found = re.find_iter(&text).count();
+            if found == 0 {
+                continue;
+            }
+            let out = re
+                .replace_all(&text, regex::NoExpand(self.replace_text.as_str()))
+                .into_owned();
+            if fs::write(&self.notes[i].path, &out).is_ok() {
+                self.notes[i].content = out;
+                self.notes[i].links = parse_links(&self.notes[i].content);
+                count += found;
+                files += 1;
+            }
+        }
+        self.refresh_after_edit();
+        self.update_search();
+        self.status = format!("Replaced {} in {} notes", count, files);
+    }
+
     fn handle_search_key(&mut self, code: KeyCode) {
         match code {
-            KeyCode::Esc => self.search_open = false,
+            KeyCode::Esc => {
+                self.search_open = false;
+                self.replace_focus = false;
+            }
             KeyCode::Enter => {
+                if self.replace_focus {
+                    self.replace_all();
+                    return;
+                }
                 let picked = self
                     .search_state
                     .selected()
@@ -639,19 +681,28 @@ impl App {
                     self.jump_to(idx);
                     self.scroll_to_line(idx, ln);
                 }
-                self.search_open = false;
+            self.search_open = false;
             }
+            KeyCode::Tab => self.replace_focus = !self.replace_focus,
             KeyCode::Down => self.search_state.select_next(),
             KeyCode::Up => self.search_state.select_previous(),
             KeyCode::Backspace => {
-                self.search_query.pop();
-                self.update_search();
+                if self.replace_focus {
+                    self.replace_text.pop();
+                } else {
+                    self.search_query.pop();
+                    self.update_search();
+                }
             }
             KeyCode::Char(c) => {
-                self.search_query.push(c);
-                self.update_search();
+                if self.replace_focus {
+                    self.replace_text.push(c);
+                } else {
+                    self.search_query.push(c);
+                    self.update_search(); 
+                }
             }
-            _ => {}
+            _ => {}  
         }
     }
 
@@ -1523,6 +1574,10 @@ impl App {
         match code {
             KeyCode::Esc => self.switcher_open = false,
             KeyCode::Enter => {
+                if self.replace_focus {
+                    self.replace_all();
+                    return;
+                }
                 let picked = self
                     .switcher_state
                     .selected()
@@ -2644,13 +2699,37 @@ fn ui(frame: &mut Frame, app: &mut App) {
         let h = area.height.saturating_sub(4);
         let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, h);
         frame.render_widget(Clear, popup);
-        let [input_area, results_area] = 
-            Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).areas(popup);
+        let [input_area, replace_area, results_area] = 
+            Layout::vertical([
+                Constraint::Length(3),
+                Constraint::Length(3),
+                Constraint::Min(1),
+            ])
+            .areas(popup);
         
         frame.render_widget(
-            Paragraph::new(format!("{}_", app.search_query))
-                .block(Block::bordered().title(" Search all notes ")),
+            Paragraph::new(format!("{}_", app.search_query)).block(
+                Block::bordered()
+                    .title(" Search all notes ")
+                    .border_style(if app.replace_focus {
+                        Style::new()
+                    } else {
+                        Style::new().fg(Color::Yellow)
+                    }),
+            ),
             input_area,
+        );
+        frame.render_widget(
+            Paragraph::new(format!("{}_", app.replace_text)).block(
+                Block::bordered()
+                    .title(" Replace with (Tab toggles, Enter = replace all) ")
+                    .border_style(if app.replace_focus {
+                        Style::new().fg(Color::Yellow)
+                    } else {
+                        Style::new()
+                    }),
+            ),
+            replace_area,
         );
         let items: Vec<ListItem> = app
             .search_results
@@ -2820,7 +2899,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  Ctrl+B/Ctrl+O   hide or show notes list / links panes"),
             Line::styled("Find", head),
             Line::from("  Ctrl+P          quick switcher"),
-            Line::from("  /               search inside all notes"),
+            Line::from("  /               search, Tab = replace field, Enter = replace all"),
             Line::from("  t               browse tags"),
             Line::from("  g               graph view"),
             Line::from("  u               unresolved links and orphans"),
