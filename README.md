@@ -28,12 +28,21 @@ Shale reads a folder of `.md` files, the same layout Obsidian uses, so you can p
 ## Features
 
 - Wikilinks with backlinks, and `(missing)` links you can create with Enter
+- Wikilinks to headings (`[[Note#Heading]]`) and resolution by vault-relative path
 - Back and forward history
 - Graph view of a note and its neighbours
-- Quick switcher, full-text search and a tag browser
-- Built-in editor with `[[` link autocomplete
+- Quick switcher, vault-wide search and replace, and a tag browser (tags from inline text and YAML frontmatter)
+- Collapsible folder tree, folder paths in the note list, backlinks and recent notes
+- Built-in editor with `[[` link autocomplete and live preview while editing
+- Editable frontmatter properties panel, with property creation
+- Outline popup to jump to headings
+- Unresolved links and orphans pane
+- Embeds rendered in the preview
 - Task list with checkboxes you can toggle
-- Rename (updates links), delete to `.trash`, daily notes
+- Rename (updates links), delete to `.trash` with permanent delete from the trash popup, daily notes
+- Multiple named vaults with a vault selector
+- Remappable keybindings from the config file
+- Sort by name or modified date, word count in the status bar
 - Live reload when files change on disk
 
 ![Graph view](images/graph.png)
@@ -94,20 +103,35 @@ It runs in any terminal, starts instantly, and gives you links, backlinks, graph
 
 | Key | Action |
 | --- | --- |
-| `j` `k` | Move |
+| `j` `k` `↑` `↓` | Move in the focused list |
 | `Tab` | Switch Notes and Links focus |
 | `Enter` | Follow a link |
-| `Backspace` `l` | Back, forward |
+| `Backspace` `h` | Back |
+| `l` | Forward |
+| `PgUp` `PgDn` | Scroll the preview (or mouse wheel) |
+| Click | Select a note or follow a link |
+| `Ctrl+D` `Ctrl+U` | Half-page down, up |
+| `Ctrl+B` `Ctrl+O` | Hide or show the notes list, links pane |
 | `Ctrl+P` | Quick switcher |
-| `/` | Search all notes |
-| `t` `g` `T` `o` | Tags, graph, tasks, recent notes |
-| `e` `Ctrl+S` | Edit, save |
+| `/` | Search all notes (`Tab` = replace field, `Enter` = replace all) |
+| `t` | Browse tags |
+| `g` | Graph view |
+| `u` | Unresolved links and orphans |
+| `p` | Frontmatter properties (`a` adds one) |
+| `O` | Outline (headings of the current note) |
+| `e` | Edit in the app (`Ctrl+S` save, `Esc` exit) |
 | `E` | Edit in an external editor |
-| `n` `d` | New note, daily note |
-| `R` `D` | Rename, delete |
-| `r` | Reload |
+| `n` | New note |
+| `d` | Daily note |
+| `R` | Rename (updates links) |
+| `D` | Delete to `.trash` |
+| `T` | Task list (`Space` toggles) |
+| `o` | Recent notes |
+| `s` | Toggle sort (name / modified) |
+| `Ctrl+G` | Switch vault |
+| `r` | Reload the vault from disk |
 | `?` | Full key list |
-| `q` | Quit |
+| `q` `Esc` | Quit |
 
 ## Config
 
