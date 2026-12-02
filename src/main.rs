@@ -138,6 +138,10 @@ struct App {
     vault_state: ListState,
     help_scroll: u16,
     keymap: std::collections::HashMap<char, String>,
+    palette_open: bool, 
+    palette_query: String,
+    palette_matches: Vec<(String, KeyCode)>,
+    palette_state: ListState,
 }
 
 impl App {
@@ -268,6 +272,10 @@ impl App {
             vault_state: ListState::default(),
             help_scroll: 0,
             keymap: load_keymap(),
+            palette_open: false,
+            palette_query: String::new(),
+            palette_matches: Vec::new(),
+            palette_state: ListState::default(),
         };
         app.rebuild_rows();
         app.reset_link_selection();
@@ -885,6 +893,7 @@ impl App {
             || self.vault_open
             || self.confirm_delete
             || self.props_open
+            || self.palette_open
     }
 
     fn tick(&mut self) {
@@ -1048,7 +1057,7 @@ impl App {
                 let new_text = re
                     .replace_all(&text, |caps: &regex::Captures| {
                         let prefix = caps.get(1).map_or("", |m| m.as_str());
-                        format!("[[{}{}", clean, &caps[1])
+                        format!("[[{}{}{}", prefix, clean, &caps[2])
                     })
                     .into_owned();
                 if new_text != text && fs::write(p, &new_text).is_ok() {
@@ -1423,7 +1432,7 @@ impl App {
     fn open_health(&mut self) {
         use std::collections::HashSet;
         let mut names: HashSet<String> = HashSet::new();
-        for (i, n) in self.notes.iter().enumerate() {
+        for n in self.notes.iter() {
             names.insert(n.name.to_lowercase());
             names.insert(n.rel.to_lowercase());
         }
@@ -1720,7 +1729,87 @@ impl App {
             .collect()
     }
 
+    fn palette_actions() -> Vec<(String, KeyCode)> {
+        [
+            ("New note", 'n'),
+            ("Daily note", 'd'),
+            ("Search and replace", '/'),
+            ("Tags", 't'),
+            ("Graph view", 'g'),
+            ("Tasks", 'T'),
+            ("Recent notes", 'o'),
+            ("Health check", 'u'),
+            ("Outline", 'O'),
+            ("Properties", 'p'),
+            ("Rename note", 'R'),
+            ("Trash", 'X'),
+            ("Switch vault", 'G'),
+            ("Help", '?'),
+            ("Sort notes", 's'),
+            ("Edit note", 'e'),
+            ("External editor", 'E'),
+            ("Delete note", 'D'),
+            ("Back", 'h'),
+            ("Forward", 'l'),
+            ("Quit", 'q'),
+        ]
+        .iter()
+        .map(|(label, c)| (label.to_string(), KeyCode::Char(*c)))
+        .collect()
+    }
+
+    fn open_palette(&mut self) {
+        self.palette_open = true;
+        self.palette_query.clear();
+        self.update_palette();
+    }
+
+    fn update_palette(&mut self) {
+        let q = self.palette_query.clone();
+        self.palette_matches = Self::palette_actions()
+            .into_iter()
+            .filter(|(label, _)| fuzzy(&q, label))
+            .collect();
+        self.palette_state.select(if self.palette_matches.is_empty() {
+            None
+        } else {
+            Some(0)
+        });
+    }
+
+    fn handle_palette_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc => self.palette_open = false,
+            KeyCode::Down | KeyCode::Tab => self.palette_state.select_next(),
+            KeyCode::Up | KeyCode::BackTab => self.palette_state.select_previous(),
+            KeyCode::Enter => {
+                let picked = self
+                    .palette_state
+                    .selected()
+                    .and_then(|i| self.palette_matches.get(i))
+                    .map(|(_, c)| *c);
+                self.palette_open = false;
+                if let Some(code) = picked {
+                    self.handle_key(code);
+                }
+            }
+            KeyCode::Backspace => {
+                self.palette_query.pop();
+                self.update_palette();
+            }
+            KeyCode::Char(c) => {
+                self.palette_query.push(c);
+                self.update_palette();
+            }
+            _ => {}
+        }
+    }
+
     fn handle_key(&mut self, code: KeyCode) {
+        if self.palette_open {
+            self.handle_palette_key(code);
+            return;
+        }
         if self.switcher_open {
             self.handle_switcher_key(code);
             return;
@@ -1862,6 +1951,7 @@ impl App {
             KeyCode::Char('p') => self.open_props(),
             KeyCode::Char('X') => self.open_trash(),
             KeyCode::Char('G') => self.open_vaults(),
+            KeyCode::Char(':') => self.open_palette(),
             KeyCode::Char('s') => {
                 self.sort_modified = !self.sort_modified;
                 self.refresh_after_edit();
@@ -3154,6 +3244,37 @@ fn ui(frame: &mut Frame, app: &mut App) {
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
         frame.render_stateful_widget(list, popup, &mut app.ac_state);
+    }
+    if app.palette_open {
+        let area = frame.area();
+        let w = area.width * 7 / 10;
+        let h = (app.palette_matches.len() as u16 + 4)
+            .max(5)
+            .min(area.height.saturating_sub(2));
+        let popup = Rect::new(
+            area.x + (area.width - w) / 2,
+            area.y + area.height.saturating_sub(h + 1),
+            w,
+            h,
+        );
+        frame.render_widget(Clear, popup);
+        let [input_area, list_area] = 
+            Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).areas(popup);
+        frame.render_widget(
+            Paragraph::new(format!(":{}_", app.palette_query))
+                .block(Block::bordered().title(" Command palette ")),
+            input_area,
+        );
+        let items: Vec<ListItem> = app
+            .palette_matches
+            .iter()
+            .map(|(label, _)| ListItem::new(label.clone()))
+            .collect();
+        let list = List::new(items)
+            .block(Block::bordered())
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+            .highlight_symbol("> ");
+        frame.render_stateful_widget(list, list_area, &mut app.palette_state);
     }
 }
 
