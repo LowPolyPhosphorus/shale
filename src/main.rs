@@ -2571,7 +2571,10 @@ fn ui(frame: &mut Frame, app: &mut App) {
     } else {
         let (title, content) = match app.selected_note() {
             Some(n) => (format!(" {} ", n.name), n.content.clone()),
-            None => (" Preview ".to_string(), "No notes found.".to_string()),
+            None => (
+                " Preview ".to_string(),
+                "This vault has no notes yet. \n\nPress n to create one, or d for today's daily note.".to_string(),
+            ),
         };
         let expanded = expand_embeds(&content, &app.notes, 0);
         let mut rendered =render_markdown(&expanded, preview_area.width.saturating_sub(2) as usize);
@@ -2602,6 +2605,31 @@ fn ui(frame: &mut Frame, app: &mut App) {
             .wrap(Wrap { trim: false })
             .scroll((app.preview_scroll, 0));
         frame.render_widget(preview, preview_area);
+
+        if app.notes.is_empty() {
+            let area = frame.area();
+            let w = area.width.min(58);
+            let h = 9.min(area.height);
+            let popup = Rect::new(
+                area.x + area.width.saturating_sub(w) / 2,
+                area.y + area.height.saturating_sub(h) / 2,
+                w,
+                h,
+            );
+            frame.render_widget(Clear, popup);
+            let lines = vec![
+                Line::from(" This vault has no markdown notes yet."),
+                Line::from(""),
+                Line::from("     n   create a note"),
+                Line::from("     d   open today's daily note"),
+                Line::from("     G   switch or add a vault"),
+                Line::from("     ?   all keybindings"),
+            ];
+            frame.render_widget(
+                Paragraph::new(lines).block(Block::bordered().title(" Welcome to shale ")),
+                popup,
+            );
+        }
     }
 
     let outgoing: Vec<ListItem> = app
@@ -3248,14 +3276,31 @@ fn main() -> io::Result<()> {
         return Ok(());
     }
 
-    let vault = args
+    let mut vault = args
         .first()
         .cloned()
         .or_else(|| config.get("vault").cloned())
         .unwrap_or_else(|| ".".to_string());
+    if vault.trim().is_empty() {
+        vault = ".".to_string();
+    }
+    // Accept unquoted paths with spaces
+    if args.len() > 1 && !Path::new(&vault).is_dir() {
+        let joined = args.join(" ");
+        if Path::new(&joined).is_dir() {
+            vault = joined;
+        }
+    }
     if !Path::new(&vault).is_dir() {
         eprintln!("Vault folder not found: {vault}");
-        return Ok(());
+        println!("Create it? [y/N]");
+        let mut answer = String::new();
+        io::stdin().read_line(&mut answer)?;
+        if answer.trim().eq_ignore_ascii_case("y") {
+            fs::create_dir_all(&mut answer)?;
+        } else {
+            return Ok(());
+        }
     }
 
     let mut app = App::new(Path::new(&vault));
