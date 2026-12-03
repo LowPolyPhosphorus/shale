@@ -1737,6 +1737,26 @@ impl App {
             .collect()
     }
 
+    fn backlink_snippet(&self, note: &Note) -> String {
+        let Some(sel) = self.selected_note_idx() else {
+            return String::new();
+        };
+        for line in note.content.lines() {
+            let linked = parse_links(line)
+                .iter()
+                .any(|l| resolve_link(&self.notes, l) == Some(sel));
+            if linked {
+                let clean: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+                let mut snippet: String = clean.chars().take(80).collect();
+                if clean.chars().count() > 80 {
+                    snippet.push('_');
+                }
+                return snippet;
+            }
+        }
+        String::new()
+    }
+
     fn palette_actions() -> Vec<(String, KeyCode)> {
         [
             ("New note", 'n'),
@@ -2779,10 +2799,22 @@ fn ui(frame: &mut Frame, app: &mut App) {
         .highlight_symbol("> ");
     frame.render_stateful_widget(out_list, out_area, &mut app.link_state);
 
+    let max = back_area.width.saturating_sub(3) as usize;
     let backs: Vec<ListItem> = app
         .backlinks()
         .iter()
-        .map(|n| ListItem::new(n.rel.clone()))
+        .map(|n| {
+            let snippet = app.backlink_snippet(n);
+            let mut label = if snippet.is_empty() {
+                n.rel.clone()
+            } else {
+                format!("{}  ·  {}", n.rel, snippet)
+            };
+            if label.chars().count() > max {
+                label = label.chars().take(max.saturating_sub(1)).collect::<String>() + "_";
+            }
+            ListItem::new(label)
+        })
         .collect();
     let back_title = format!(" Backlinks ({}) ", backs.len());
     let back_list = List::new(backs)
