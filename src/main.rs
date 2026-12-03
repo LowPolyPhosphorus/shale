@@ -29,6 +29,7 @@ use std::process::Command;
 enum Focus {
     Notes,
     Links,
+    Backlinks,
     Preview,
 }
 
@@ -60,6 +61,7 @@ struct App {
     rows: Vec<TreeRow>,
     collapsed: std::collections::HashSet<String>,
     link_state: ListState,
+    back_state: ListState,
     focus: Focus,
     should_quit: bool,
     preview_scroll: u16,
@@ -194,6 +196,7 @@ impl App {
             rows: Vec::new(),
             collapsed: std::collections::HashSet::new(),
             link_state: ListState::default(),
+            back_state: ListState::default(),
             focus: Focus::Notes,
             should_quit: false,
             preview_scroll: 0,
@@ -338,6 +341,8 @@ impl App {
     fn reset_link_selection(&mut self) {
         let has_links = self.selected_note().map_or(false, |n| !n.links.is_empty());
         self.link_state.select(if has_links { Some(0) } else { None });
+        let has_backs = !self.backlinks().is_empty();
+        self.back_state.select(if has_backs { Some(0) } else { None });
         self.preview_scroll = 0;
         self.cursor_row = 0;
     }
@@ -1701,14 +1706,17 @@ impl App {
                 self.follow_link();
             }
         } else if let Some(row) = row_in(self.back_rect, x, y) {
-            let target = self.backlinks().get(row).map(|n| n.path.clone());
+            let idx = row + self.back_state.offset();
+            let target = self.backlinks().get(idx).map(|n| n.path.clone());
             if let Some(path) = target {
-                if let Some(idx) = self.notes.iter().position(|n| n.path == path) {
-                    if let Some(cur) = self.selected_note_idx(){
+                self.focus = Focus::Backlinks;
+                self.back_state.select(Some(idx));
+                if let Some(note_idx) = self.notes.iter().position(|n| n.path == path) {
+                    if let Some(cur) = self.selected_note_idx() {
                         self.history.push(cur);
                     }
                     self.forward.clear();
-                    self.select_note(idx);
+                    self.select_note(note_idx);
                     self.reset_link_selection();
                 }
             }
@@ -1892,23 +1900,41 @@ impl App {
             KeyCode::Tab | KeyCode::BackTab => {
                 self.focus = match self.focus {
                     Focus::Notes => Focus::Links,
-                    Focus::Links => Focus::Preview,
+                    Focus::Links => Focus::Backlinks,
+                    Focus::Backlinks => Focus::Preview,
                     Focus::Preview => Focus::Notes,
                 };
             }
             KeyCode::Down | KeyCode::Char('j') => match self.focus {
                 Focus::Notes => self.move_note_selection(1),
                 Focus::Links => self.link_state.select_next(),
+                Focus::Backlinks => self.back_state.select_next(),
                 Focus::Preview => self.move_view_cursor(1),
             }, 
             KeyCode::Up | KeyCode::Char('k') => match self.focus {
                 Focus::Notes => self.move_note_selection(-1),
                 Focus::Links => self.link_state.select_previous(),
+                Focus::Backlinks => self.back_state.select_next(),
                 Focus::Preview => self.move_view_cursor(-1),
             },
             KeyCode::Enter => {
                 if self.focus == Focus::Links {
                     self.follow_link();
+                } else if self.focus == Focus::Backlinks {
+                    let target = self
+                        .back_state
+                        .selected()
+                        .and_then(|i| self.backlinks().get(i).map(|n| n.path.clone()));
+                    if let Some(path) = target {
+                        if let Some(note_idx) = self.notes.iter().position(|n| n.path == path) {
+                            if let Some(cur) = self.selected_note_idx() {
+                                self.history.push(cur);
+                            }
+                            self.forward.clear();
+                            self.select_note(note_idx);
+                            self.reset_link_selection();
+                        }
+                    }
                 } else if self.focus == Focus::Notes {
                     self.toggle_folder();
                 }
@@ -2573,6 +2599,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
         let pane = match app.focus {
             Focus::Notes => "Notes",
             Focus::Links => "Links",
+            Focus::Backlinks => "Backlinks",
             Focus::Preview =>  "Preview",
         };
         Line::styled(
@@ -2758,10 +2785,19 @@ fn ui(frame: &mut Frame, app: &mut App) {
         .map(|n| ListItem::new(n.rel.clone()))
         .collect();
     let back_title = format!(" Backlinks ({}) ", backs.len());
-    frame.render_widget(
-        List::new(backs).block(Block::bordered().title(back_title)),
-        back_area,
-    );
+    let back_list = List::new(backs)
+        .block(
+            Block::bordered()
+                .title(back_title)
+                .border_style(if app.focus == Focus::Backlinks {
+                    Style::new().fg(Color::Yellow)
+                } else {
+                    Style::new()
+                }),
+        )
+        .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+        .highlight_symbol("> ");
+    frame.render_stateful_widget(back_list, back_area, &mut app.back_state);
 
     if app.switcher_open {
         let area = frame.area();
