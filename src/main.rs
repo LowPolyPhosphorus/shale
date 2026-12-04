@@ -1724,7 +1724,7 @@ impl App {
                     self.reset_link_selection();
                 }
             }
-        } else if let Some((x, y, link)) = self.preview_click(x, y, preview_area) {
+        } else if let Some((x, y, link)) = self.preview_click(x, y, app.back_rect) {
             if let Some(idx) = resolve_link(&self.notes, &link) {
                 self.history.push(self.selected_note_idx().unwrap_or(0));
                 self.forward.clear();
@@ -1739,7 +1739,7 @@ impl App {
             return None;
         }
         let rel_y = y - area.y - 1;
-        let mut line_y = 0;
+        let mut line_y: usize = 0;
         for (_, line_y, _) in &self.clickable_links {
             if *line_y == rel_y {
                 break;
