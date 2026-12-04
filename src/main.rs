@@ -1724,7 +1724,7 @@ impl App {
                     self.reset_link_selection();
                 }
             }
-        } else if let Some((x, y, link)) = self.preview_click(x, y, area) {
+        } else if let Some((x, y, link)) = self.preview_click(x, y, preview_area) {
             if let Some(idx) = resolve_link(&self.notes, &link) {
                 self.history.push(self.selected_note_idx().unwrap_or(0));
                 self.forward.clear();
