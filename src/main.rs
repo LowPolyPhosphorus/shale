@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 use std::{env, fs, io, path::{Path, PathBuf}};
 
-use ratatui::crossterm::style::style;
+
 use ratatui::{
     crossterm::{
         event::{
@@ -63,6 +63,8 @@ struct App {
     link_state: ListState,
     back_state: ListState,
     focus: Focus,
+    clickable_links: Vec<(u16, u16, String)>,
+    clickable_tags: Vec<(u16, u16, String)>,
     should_quit: bool,
     preview_scroll: u16,
     cursor_row: usize,
@@ -198,6 +200,8 @@ impl App {
             link_state: ListState::default(),
             back_state: ListState::default(),
             focus: Focus::Notes,
+            clickable_links: Vec::new(),
+            clickable_tags: Vec::new(),
             should_quit: false,
             preview_scroll: 0,
             cursor_row: 0,
@@ -1720,6 +1724,36 @@ impl App {
                     self.reset_link_selection();
                 }
             }
+        } else if let Some((x, y, link)) = self.preview_click(x, y, area) {
+            if let Some(idx) = resolve_link(&self.notes, &link) {
+                self.history.push(self.selected_note_idx().unwrap_or(0));
+                self.forward.clear();
+                self.select_note(idx);
+                self.reset_link_selection();
+            }
+        }
+    }
+
+    fn preview_click(&self, x: u16, y: u16, area: Rect) -> Option<(u16, u16, String)> {
+        if y < area.y + 1 || y > area.y + area.height {
+            return None;
+        }
+        let rel_y = y - area.y - 1;
+        let mut line_y = 0;
+        for (_, line_y, _) in &self.clickable_links {
+            if *line_y == rel_y {
+                break;
+            }
+            line_y += 1;
+        }
+        if line_y >= self.clickable_links.len() {
+            return None;
+        }
+        let (_, line_y, link) = &self.clickable_links[line_y];
+        if y == area.y + 1 + line_y {
+            Some((area.x + 1, y, link.clone()))
+        } else {
+            None
         }
     }
 
@@ -1755,6 +1789,38 @@ impl App {
             }
         }
         String::new()
+    }
+
+    fn render_preview_clicks(&mut self, area: Rect) {
+        self.clickable_links.clear();
+        self.clickable_tags.clear();
+        if let Some(note) = self.selected_note() {
+            let mut y = area.y + 1;
+            for line in note.content.lines() {
+                y += 1;
+                if y > area.y + area.height {
+                    return;
+                }
+                let mut x = area.x + 1;
+                for word in line.split_whitespace() {
+                    let word_len = word.chars().count() as u16;
+                    let word_end = x + word_len;
+                    if word_end > area.x + area.width {
+                        break;
+                    }
+                    if word.starts_with("[[") && word.ends_with("]]") {
+                        let link_text = &word[2..word.len() - 2];
+                        if self.note_exists(link_text) {
+                            self.clickable_links.push((x, y, link_text.to_string()));
+                        }
+                    } else if word.starts_with("#") && word.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+                        let tag_text = &word[1..];
+                        self.clickable_tags.push((x, y, tag_text.to_string()));
+                    }
+                    x += word_len as u16 + 1;
+                }
+            }
+        }
     }
 
     fn palette_actions() -> Vec<(String, KeyCode)> {
@@ -1934,7 +2000,7 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => match self.focus {
                 Focus::Notes => self.move_note_selection(-1),
                 Focus::Links => self.link_state.select_previous(),
-                Focus::Backlinks => self.back_state.select_next(),
+                Focus::Backlinks => self.back_state.select_previous(),
                 Focus::Preview => self.move_view_cursor(-1),
             },
             KeyCode::Enter => {
@@ -1964,6 +2030,10 @@ impl App {
             KeyCode::Backspace | KeyCode::Char('h') => self.go_back(),
             KeyCode::Char('l') => self.go_forward(),
             KeyCode::Char('r') => self.reload(),
+            KeyCode::Char('c') if self.focus == Focus::Preview => {
+                self.clickable_links.clear();
+                self.clickable_tags.clear();
+            },
             KeyCode::Char('e') => self.start_editing(),
             KeyCode::Char('E') => self.edit_requested = true,
             KeyCode::Char('n') => {
@@ -2715,6 +2785,8 @@ fn ui(frame: &mut Frame, app: &mut App) {
         };
         let expanded = expand_embeds(&content, &app.notes, 0);
         let mut rendered =render_markdown(&expanded, preview_area.width.saturating_sub(2) as usize);
+        app.clickable_links.clear();
+        app.clickable_tags.clear();
         let max_scroll = rendered.len().saturating_sub(1) as u16;
         app.preview_scroll = app.preview_scroll.min(max_scroll);
         app.cursor_row = app.cursor_row.min(rendered.len().saturating_sub(1));
@@ -2742,6 +2814,9 @@ fn ui(frame: &mut Frame, app: &mut App) {
             .wrap(Wrap { trim: false })
             .scroll((app.preview_scroll, 0));
         frame.render_widget(preview, preview_area);
+        if app.focus == Focus::Preview {
+            app.render_preview_clicks(preview_area);
+        }
 
         if app.notes.is_empty() {
             let area = frame.area();
