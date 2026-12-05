@@ -1107,6 +1107,30 @@ impl App {
         }
     }
 
+    fn duplicate_selected(&mut self) {
+        let Some(idx) = self.selected_note_idx() else { return };
+        let src = self.notes[idx].path.clone();
+        let name = self.notes[idx].name.clone();
+        let dir = src.parent().unwrap_or(&self.vault).to_path_buf();
+        let mut dest = dir.join(format!("{name} copy.md"));
+        let mut n = 2;
+        while dest.exists() {
+            dest = dir.join(format!("{name} copy {n}.md"));
+            n += 1;
+        }
+        match fs::copy(&src, &dest) {
+            Ok(_) => {
+                self.refresh_after_edit();
+                if let Some(i) = self.notes.iter().position(|n| n.path == dest) {
+                    self.select_note(i);
+                    self.reset_link_selection();
+                }
+                self.status = format!("Duplicated '{name}'");
+            }
+            Err(e) => self.status = format!("Duplicate failed: {e}"),
+        }
+    }
+
     fn rename_selected(&mut self, new_name: &str) {
         let Some(idx) = self.selected_note_idx()else { return };
         let clean: String = new_name
@@ -1918,6 +1942,7 @@ impl App {
             ("Outline", 'O'),
             ("Properties", 'p'),
             ("Rename note", 'R'),
+            ("Duplicate note", 'Y'),
             ("Trash", 'X'),
             ("Switch vault", 'G'),
             ("Help", '?'),
@@ -2148,6 +2173,7 @@ impl App {
                     self.prompt_open = true;
                 }
             }
+            KeyCode::Char('Y') => self.duplicate_selected(),
             KeyCode::Char('T') => self.open_tasks(),
             KeyCode::Char('o') => self.open_recent(),
             KeyCode::Char('z') => self.open_random_note(),
