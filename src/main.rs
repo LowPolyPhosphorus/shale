@@ -2464,7 +2464,12 @@ fn resolve_link(notes: &[Note], target: &str) -> Option<usize> {
     if t.contains('/') {
         return notes.iter().position(|n| n.rel.to_lowercase().ends_with(&format!("/{t}")));
     }
-    notes.iter().position(|n| n.name.to_lowercase() == t)
+    if let Some(i) = notes.iter().position(|n| n.name.to_lowercase() == t) {
+        return Some(i);
+    }
+    notes
+        .iter()
+        .position(|n| parse_aliases(&n.content).iter().any(|a| *a == t))
 }
 
 fn parse_links(content: &str) -> Vec<String> {
@@ -2474,6 +2479,46 @@ fn parse_links(content: &str) -> Vec<String> {
         .map(|c| c[1].trim().to_lowercase())
         .collect();
     links
+}
+
+fn parse_aliases(content: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let rest = match content.strip_prefix("---") {
+        Some(r) => r,
+        None => return out,
+    };
+    let end = match rest.find("\n---") {
+        Some(e) => e,
+        None => return out,
+    };
+    let mut in_aliases = false;
+    for line in rest[..end].lines() {
+        let t = line.trim();
+        if let Some(raw) = t.strip_prefix("aliases:") {
+            in_aliases = true;
+            let items = raw.trim().trim_start_matches('[').trim_end_matches(']');
+            for x in items.split(',') {
+                let a = x.trim().trim_matches('\'');
+                let a = a.trim_matches('"');
+                if !a.is_empty() {
+                    out.push(a.to_lowercase());
+                }
+            }
+            continue;
+        }
+        if in_aliases {
+            if let Some(x) = t.strip_prefix("- ") {
+                let a = x.trim().trim_matches('\'');
+                let a = a.trim_matches('"');
+                if !a.is_empty() {
+                    out.push(a.to_lowercase());
+                }
+            } else if !t.is_empty() {
+                in_aliases = false;
+            }
+        }
+    }
+    out
 }
 
 fn parse_tags(content: &str) -> Vec<String> {
