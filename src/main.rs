@@ -450,7 +450,17 @@ impl App {
         let path = dir.join(format!("{clean}.md"));
         let is_new = !path.exists();
         if is_new {
-            let _ = fs::write(&path, format!("# {clean}\n\n"));
+            let mut text = format!("# {clean}\n\n");
+            if let Some(tpl_path) = read_config().get("note_template") {
+                if let Ok(mut tpl) = fs::read_to_string(tpl_path) {
+                    let now = chrono::Local::now();
+                    tpl = tpl.replace("{{title}}", &clean);
+                    tpl = tpl.replace("{{date}}", &now.format("%Y-%m-%d").to_string());
+                    tpl = tpl.replace("{{time}}", &now.format("%H:$M").to_string());
+                    text = tpl;
+                }
+            }
+            let _ = fs::write(&path, text);
         }
         self.refresh_after_edit();
         if let Some(idx) = self.notes.iter().position(|n| n.path == path) {
