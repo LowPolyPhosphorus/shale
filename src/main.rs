@@ -108,6 +108,7 @@ struct App {
     status: String,
     confirm_delete: bool,
     prompt_rename: bool,
+    prompt_move: bool,
     props_open: bool,
     props_items: Vec<(String, String)>,
     props_state: ListState,
@@ -249,6 +250,7 @@ impl App {
             status: String::new(),
             confirm_delete: false,
             prompt_rename: false,
+            prompt_move: false,
             props_open: false,
             props_items: Vec::new(),
             props_state: ListState::default(),
@@ -1131,6 +1133,40 @@ impl App {
         }
     }
 
+    fn move_selected_to(&mut self, folder: &str) {
+        let Some(idx) = self.selected_note_idx() else { return };
+        let src = self.notes[idx].path.clone();
+        let name = self.notes[idx].name.clone();
+        let dest_dir = if folder.trim().is_empty() {
+            self.vault.clone()
+        } else {
+            self.vault.join(folder.trim().replace('\\', "/"))
+        };
+        if fs::create_dir_all(&dest_dir).is_err() {
+            self.status = "Could not create destination folder".to_string();
+            return;
+        }
+        let dest = dest_dir.join(format!("{name}.md"));
+        if dest == src {
+            return;
+        }
+        if dest.exists() {
+            self.status = format!("A note named '{name}' already exists there");
+            return;
+        }
+        match fs::rename(&src, &dest) {
+            Ok(_) => {
+                self.refresh_after_edit();
+                if let Some(i) = self.notes.iter().position(|n| n.path == dest) {
+                    self.select_note(i);
+                    self.reset_link_selection();
+                }
+                self.status = format!("Moved '{name}'");
+            }
+            Err(e) => self.status = format!("Move failed: {e}"),
+        }
+    }
+
     fn rename_selected(&mut self, new_name: &str) {
         let Some(idx) = self.selected_note_idx()else { return };
         let clean: String = new_name
@@ -1655,6 +1691,8 @@ impl App {
             KeyCode::Esc => {
                 self.prompt_open = false;
                 self.prompt_prop = false;
+                self.prompt_move = false;
+                self.prompt_rename = false;
             }
             KeyCode::Enter => {
                 let name = std::mem::take(&mut self.prompt_text);
@@ -1668,7 +1706,11 @@ impl App {
                     } else {
                         self.save_props(&name);
                     }
+                } else if self.prompt_move {
+                    self.prompt_move = false;
+                    self.move_selected_to(&name);
                 } else if self.prompt_rename {
+                    self.prompt_rename = false;
                     self.rename_selected(&name); 
                 } else {
                     self.create_note(&name);
@@ -1943,6 +1985,7 @@ impl App {
             ("Properties", 'p'),
             ("Rename note", 'R'),
             ("Duplicate note", 'Y'),
+            ("Move note", 'm'),
             ("Trash", 'X'),
             ("Switch vault", 'G'),
             ("Help", '?'),
@@ -2150,6 +2193,7 @@ impl App {
             KeyCode::Char('n') => {
                 self.prompt_text.clear();
                 self.prompt_rename = false;
+                self.prompt_move = false;
                 self.prompt_open = true;
             }
             KeyCode::Char('d') => self.open_daily(),
@@ -2174,6 +2218,15 @@ impl App {
                 }
             }
             KeyCode::Char('Y') => self.duplicate_selected(),
+            KeyCode::Char('m') => {
+                if let Some(rel) = self.selected_note().map(|n| n.rel.clone()) {
+                    let folder = rel.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
+                    self.prompt_text = folder;
+                    self.prompt_move = true;
+                    self.prompt_rename = false;
+                    self.prompt_open = true;
+                }
+            }
             KeyCode::Char('T') => self.open_tasks(),
             KeyCode::Char('o') => self.open_recent(),
             KeyCode::Char('z') => self.open_random_note(),
@@ -3181,6 +3234,8 @@ fn ui(frame: &mut Frame, app: &mut App) {
             " New property - type key: value (Enter = add, Esc = cancel) "
         } else if app.prompt_prop {
             " Edit property (Enter = save, Esc = cancel) "
+        } else if app.prompt_move {
+            " Move note to folder (vault-relative, Enter = move, Esc = cancel) "
         } else if app.prompt_rename {
             " Rename note (Enter = save, Esc = cancel) "
         } else {
