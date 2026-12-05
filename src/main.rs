@@ -1724,7 +1724,7 @@ impl App {
                     self.reset_link_selection();
                 }
             }
-        } else if let Some((x, y, link)) = self.preview_click(x, y, app.back_rect) {
+        } else if let Some((_, _, link)) = self.preview_click(x, y) {
             if let Some(idx) = resolve_link(&self.notes, &link) {
                 self.history.push(self.selected_note_idx().unwrap_or(0));
                 self.forward.clear();
@@ -1734,27 +1734,11 @@ impl App {
         }
     }
 
-    fn preview_click(&self, x: u16, y: u16, area: Rect) -> Option<(u16, u16, String)> {
-        if y < area.y + 1 || y > area.y + area.height {
-            return None;
-        }
-        let rel_y = y - area.y - 1;
-        let mut line_y: usize = 0;
-        for (_, line_y, _) in &self.clickable_links {
-            if *line_y == rel_y {
-                break;
-            }
-            line_y += 1;
-        }
-        if line_y >= self.clickable_links.len() {
-            return None;
-        }
-        let (_, line_y, link) = &self.clickable_links[line_y];
-        if y == area.y + 1 + line_y {
-            Some((area.x + 1, y, link.clone()))
-        } else {
-            None
-        }
+    fn preview_click(&self, x: u16, y: u16) -> Option<(u16, u16, String)> {
+        self.clickable_links
+            .iter()
+            .find(|(lx, ly, _)| *lx == x && *ly == y)
+            .map(|(lx, ly, link)| (*lx, *ly, link.clone()))
     }
 
     fn backlinks(&self) -> Vec<&Note> {
@@ -1794,9 +1778,10 @@ impl App {
     fn render_preview_clicks(&mut self, area: Rect) {
         self.clickable_links.clear();
         self.clickable_tags.clear();
-        if let Some(note) = self.selected_note() {
+        let content = self.selected_note().map(|n| n.content.clone()).unwrap_or_default(); 
+        {
             let mut y = area.y + 1;
-            for line in note.content.lines() {
+            for line in content.lines() {
                 y += 1;
                 if y > area.y + area.height {
                     return;
