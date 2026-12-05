@@ -456,7 +456,7 @@ impl App {
                     let now = chrono::Local::now();
                     tpl = tpl.replace("{{title}}", &clean);
                     tpl = tpl.replace("{{date}}", &now.format("%Y-%m-%d").to_string());
-                    tpl = tpl.replace("{{time}}", &now.format("%H:$M").to_string());
+                    tpl = tpl.replace("{{time}}", &now.format("%H:%M").to_string());
                     text = tpl;
                 }
             }
