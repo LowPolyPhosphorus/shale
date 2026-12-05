@@ -3546,7 +3546,7 @@ fn main() -> io::Result<()> {
         let mut answer = String::new();
         io::stdin().read_line(&mut answer)?;
         if answer.trim().eq_ignore_ascii_case("y") {
-            fs::create_dir_all(&mut answer)?;
+            fs::create_dir_all(&vault)?;
         } else {
             return Ok(());
         }
