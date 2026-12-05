@@ -957,6 +957,24 @@ impl App {
         }
     }
 
+    fn open_random_note(&mut self) {
+        if self.notes.is_empty() {
+            return;
+        }
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let mut h = RandomState::new().build_hasher();
+        h.write_u64(nanos);
+        h.write_usize(self.selected_note_idx().unwrap_or(0));
+        let idx = (h.finish() as usize) % self.notes.len();
+        self.jump_to(idx);
+        self.status = format!("Random: {}", self.notes[idx].name);
+    }
+
     fn any_popup(&self) -> bool {
         self.switcher_open
             || self.prompt_open
@@ -1895,6 +1913,7 @@ impl App {
             ("Graph view", 'g'),
             ("Tasks", 'T'),
             ("Recent notes", 'o'),
+            ("Random note", 'z'),
             ("Health check", 'u'),
             ("Outline", 'O'),
             ("Properties", 'p'),
@@ -2131,6 +2150,7 @@ impl App {
             }
             KeyCode::Char('T') => self.open_tasks(),
             KeyCode::Char('o') => self.open_recent(),
+            KeyCode::Char('z') => self.open_random_note(),
             KeyCode::Char('u') => self.open_health(),
             KeyCode::Char('p') => self.open_props(),
             KeyCode::Char('X') => self.open_trash(),
