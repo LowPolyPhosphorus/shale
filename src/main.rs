@@ -783,6 +783,15 @@ impl App {
         }
     }
 
+    fn open_tag(&mut self, tag: &str) {
+        let wanted = tag.trim_start_matches('#').to_lowercase();
+        self.open_tags();
+        if let Some(pos) = self.tag_list.iter().position(|(t, _)| *t == wanted) {
+            self.tag_stage = Some(pos);
+            self.tag_state.select(Some(0));
+        }
+    }
+
     fn open_tags(&mut self) {
         use std::collections::BTreeMap;
         let mut map: BTreeMap<String, Vec<usize>> = BTreeMap::new();
@@ -1785,6 +1794,13 @@ impl App {
                     self.reset_link_selection();
                 }
             }
+        } else if let Some((_, _, tag)) = self
+            .clickable_tags
+            .iter()
+            .find(|(tx, ty, _)| *tx == x && *ty == y)
+            .map(|(tx, ty, t)| (*tx, *ty, t.clone()))
+        {
+            self.open_tag(&tag);
         } else if let Some((_, _, link)) = self.preview_click(x, y) {
             if let Some(idx) = resolve_link(&self.notes, &link) {
                 self.history.push(self.selected_note_idx().unwrap_or(0));
