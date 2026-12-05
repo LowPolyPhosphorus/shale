@@ -146,6 +146,10 @@ struct App {
     palette_query: String,
     palette_matches: Vec<(String, KeyCode)>,
     palette_state: ListState,
+    find_open: bool,
+    find_query: String,
+    find_matches: Vec<(usize, String)>,
+    find_state: ListState,
 }
 
 impl App {
@@ -283,6 +287,10 @@ impl App {
             palette_query: String::new(),
             palette_matches: Vec::new(),
             palette_state: ListState::default(),
+            find_open: false,
+            find_query: String::new(),
+            find_matches: Vec::new(),
+            find_state: ListState::default(),
         };
         app.rebuild_rows();
         app.reset_link_selection();
@@ -619,6 +627,58 @@ impl App {
         self.ac_open = false;
     }
 
+    fn open_find(&mut self) {
+        self.find_open = true;
+        self.find_query.clear();
+        self.update_find();
+    }
+
+    fn update_find(&mut self) {
+        self.find_matches.clear();
+        let content = self.selected_note().map(|n| n.content.clone()).unwrap_or_default();
+        let q = self.find_query.to_lowercase();
+        if !q.is_empty() {
+            for (ln, line) in content.lines().enumerate() {
+                if fuzzy(&self.find_query, line) {
+                    self.find_matches.push((ln, line.trim().to_string()));
+                }
+            }
+        }
+        self.find_state.select(if self.find_matches.is_empty() {
+            None
+        } else {
+            Some(0)
+        });
+    }
+
+    fn handle_find_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc => self.find_open = false,
+            KeyCode::Down => self.find_state.select_next(),
+            KeyCode::Up => self.find_state.select_previous(),
+            KeyCode::Enter => {
+                let target = self
+                    .find_state
+                    .selected()
+                    .and_then(|i| self.find_matches.get(i))
+                    .map(|(ln, _)| *ln);
+                if let (Some(ln), Some(idx)) = (target, self.selected_note_idx()) {
+                    self.scroll_to_line(idx, ln);
+                }
+                self.find_open = false;
+            }
+            KeyCode::Backspace => {
+                self.find_query.pop();
+                self.update_find();
+            }
+            KeyCode::Char(c) => {
+                self.find_query.push(c);
+                self.update_find();
+            }
+            _ => {}
+        }
+    }
+    
     fn open_search(&mut self) {
         self.search_open = true;
         self.search_query.clear();
@@ -903,6 +963,7 @@ impl App {
             || self.confirm_delete
             || self.props_open
             || self.palette_open
+            || self.find_open
     }
 
     fn tick(&mut self) {
@@ -1813,6 +1874,7 @@ impl App {
             ("New note", 'n'),
             ("Daily note", 'd'),
             ("Search and replace", '/'),
+            ("Find in note", 'f'),
             ("Tags", 't'),
             ("Graph view", 'g'),
             ("Tasks", 'T'),
@@ -1887,6 +1949,10 @@ impl App {
     fn handle_key(&mut self, code: KeyCode) {
         if self.palette_open {
             self.handle_palette_key(code);
+            return;
+        }
+        if self.find_open {
+            self.handle_find_key(code);
             return;
         }
         if self.switcher_open {
@@ -2028,6 +2094,7 @@ impl App {
             }
             KeyCode::Char('d') => self.open_daily(),
             KeyCode::Char('/') => self.open_search(),
+            KeyCode::Char('f') => self.open_find(),
             KeyCode::Char('t') => self.open_tags(),
             KeyCode::Char('g') => self.open_graph(),
             KeyCode::Char('?') => {
@@ -3372,6 +3439,32 @@ fn ui(frame: &mut Frame, app: &mut App) {
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
         frame.render_stateful_widget(list, popup, &mut app.ac_state);
+    }
+    if app.find_open {
+        let area = frame.area();
+        let w = area.width * 6 / 10;
+        let h = (app.find_matches.len() as u16 + 4)
+            .max(5)
+            .min(area.height.saturating_sub(2));
+        let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, h);
+        frame.render_widget(Clear, popup);
+        let [input_area, list_area] = 
+            Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).areas(popup);
+        frame.render_widget(
+            Paragraph::new(format!("{}_", app.find_query))
+                .block(Block::bordered().title(" Find in note (Enter = jump, Esc = close ")),
+            input_area,
+        );
+        let items: Vec<ListItem> = app
+            .find_matches
+            .iter()
+            .map(|(ln, text,)| ListItem::new(format!("{:>4}: {}", ln + 1, text)))
+            .collect();
+        let list = List::new(items)
+            .block(Block::bordered())
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+            .highlight_symbol("> ");
+        frame.render_stateful_widget(list, list_area, &mut app.find_state);
     }
     if app.palette_open {
         let area = frame.area();
