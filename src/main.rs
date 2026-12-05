@@ -2052,6 +2052,7 @@ impl App {
             ("Edit note", 'e'),
             ("External editor", 'E'),
             ("Delete note", 'D'),
+            ("Reload vault", 'r'),
             ("Back", 'h'),
             ("Forward", 'l'),
             ("Quit", 'q'),
