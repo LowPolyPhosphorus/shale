@@ -550,6 +550,20 @@ impl App {
 
         match key.code {
             KeyCode::Char('s') if ctrl => self.save_editor(),
+            KeyCode::Char('z') if ctrl => {
+                if let Some(ta) = self.editor.as_mut() {
+                    ta.undo();
+                    self.editor_dirty = true;
+                    self.discard_warned = false;
+                }
+            }
+            KeyCode::Char('y') if ctrl => {
+                if let Some(ta) = self.editor.as_mut() {
+                    ta.redo();
+                    self.editor_dirty = true;
+                    self.discard_warned = false;
+                }
+            }
             KeyCode::Esc => {
                 if self.editor_dirty && !self.discard_warned {
                     self.discard_warned = true;
@@ -3010,9 +3024,9 @@ fn ui(frame: &mut Frame, app: &mut App) {
         let title = if app.discard_warned {
             " Unsaved changes! Esc = discard, Ctrl+S = save".to_string()
         } else if app.editor_dirty {
-            format!(" Editing {name} [modified] - Ctrl+S save, Esc exit")
+            format!(" Editing {name} [modified] - Ctrl+S save, Ctrl+Z undo, Ctrl+Y redo, Esc exit")
         } else {
-            format!(" Editing {name} - Ctrl+S save, Esc exit")
+            format!(" Editing {name} - Ctrl+S save, Ctrl+Z undo, Ctrl+Y redo, Esc exit")
         };
         if let Some(ta) = app.editor.as_mut() {
             ta.set_block(
@@ -3416,7 +3430,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  p               frontmatter properties (a adds one)"),
             Line::from("  O               outline (headings of this note)"),
             Line::styled("Write", head),
-            Line::from("  e               edit in the app (Ctrl+S save, Esc exit)"),
+            Line::from("  e               edit in the app (Ctrl+S save, Ctrl+Z/Y undo/redo, Esc exit)"),
             Line::from("  E               edit in an external editor"),
             Line::from("  n               new note        d   daily note"),
             Line::from("  R               rename (updates links)    D   delete to .trash"),
