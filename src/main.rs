@@ -2240,6 +2240,8 @@ impl App {
             }
             KeyCode::PageDown => self.scroll_preview(10),
             KeyCode::PageUp => self.scroll_preview(-10),
+            KeyCode::Home => self.preview_scroll = 0,
+            KeyCode::End => self.preview_scroll = u16::MAX,
             KeyCode::Backspace | KeyCode::Char('h') => self.go_back(),
             KeyCode::Char('l') => self.go_forward(),
             KeyCode::Char('r') => self.reload(),
