@@ -1137,6 +1137,7 @@ impl App {
         let Some(idx) = self.selected_note_idx() else { return };
         let src = self.notes[idx].path.clone();
         let name = self.notes[idx].name.clone();
+        let old_rel = self.notes[idx].rel.clone();
         let dest_dir = if folder.trim().is_empty() {
             self.vault.clone()
         } else {
@@ -1147,6 +1148,12 @@ impl App {
             return;
         }
         let dest = dest_dir.join(format!("{name}.md"));
+        let new_rel = dest 
+            .strip_prefix(&self.vault)
+            .unwrap_or(dest.as_path())
+            .with_extension("")
+            .to_string_lossy()
+            .replace('\\', "/");
         if dest == src {
             return;
         }
@@ -1156,15 +1163,43 @@ impl App {
         }
         match fs::rename(&src, &dest) {
             Ok(_) => {
+                let updated = self.update_links_for_move(&old_rel, &new_rel, &src);
                 self.refresh_after_edit();
                 if let Some(i) = self.notes.iter().position(|n| n.path == dest) {
                     self.select_note(i);
                     self.reset_link_selection();
                 }
-                self.status = format!("Moved '{name}'");
+                self.status = if updated > 0 {
+                    format!("Moved '{name}' (updated links in {updated} notes)")
+                } else {
+                    format!("Moved '{name}'")
+                }
             }
             Err(e) => self.status = format!("Move failed: {e}"),
         }
+    }
+
+    fn update_links_for_move(&self, old_rel: &str, new_rel: &str, moved_src: &Path) -> usize {
+        let pattern = format!(r"\[\[\s*{}\s*([|#]|\]\])", regex::escape(old_rel));
+        let re = regex::RegexBuilder::new(&pattern)
+            .case_insensitive(true)
+            .build()
+            .unwrap();
+        let mut updated = 0;
+        for n in &self.notes {
+            if n.path == *moved_src {
+                continue;
+            }
+            let new_text = re
+                .replace_all(&n.content, |caps: &regex::Captures| {
+                    format!("[[{}{}", new_rel, &caps[1])
+                })
+                .into_owned();
+            if new_text != n.content && fs::write(&n.path, &new_text).is_ok() {
+                updated += 1;
+            }
+        }
+        updated
     }
 
     fn rename_selected(&mut self, new_name: &str) {
