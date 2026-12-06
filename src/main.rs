@@ -777,19 +777,6 @@ impl App {
                 }
             }
         }
-        let q = self.search_query.to_lowercase();
-        if q.chars().count() >= 2 {
-            'outer: for (i, n) in self.notes.iter().enumerate() {
-                for (ln, line) in n.content.lines().enumerate() {
-                    if line.to_lowercase().contains(&q ) {
-                        self.search_results.push((i, ln, line.trim().to_string()));
-                        if self.search_results.len() >= 200 {
-                            break 'outer;
-                        }
-                    }
-                }
-            }
-        }
         self.search_state.select(if self.search_results.is_empty() {
             None
         } else {
