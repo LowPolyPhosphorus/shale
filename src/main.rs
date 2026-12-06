@@ -65,6 +65,7 @@ struct App {
     focus: Focus,
     clickable_links: Vec<(u16, u16, String)>,
     clickable_tags: Vec<(u16, u16, String)>,
+    clickable_tasks: Vec<(u16, u16, usize)>,
     should_quit: bool,
     preview_scroll: u16,
     cursor_row: usize,
@@ -210,6 +211,7 @@ impl App {
             back_state: ListState::default(),
             focus: Focus::Notes,
             clickable_links: Vec::new(),
+            clickable_tasks: Vec::new(),
             clickable_tags: Vec::new(),
             should_quit: false,
             preview_scroll: 0,
@@ -1456,6 +1458,32 @@ impl App {
         self.collect_tasks();
     }
 
+    fn toggle_task_at_line(&mut self, ln: usize) {
+        let Some(ni) = self.selected_note_idx() else { return };
+        let path = self.notes[ni].path.clone();
+        let mut out: Vec<String> = self.notes[ni]
+            .content
+            .lines()
+            .map(|l| l.to_string())
+            .collect();
+        if let Some(line) = out.get_mut(ln) {
+            if line.contains("[ ]") {
+                *line = line.replacen("[ ]", "[x]", 1);
+            } else if line.contains("[x]") {
+                *line = line.replacen("[x]", "[ ]", 1);
+            } else if line.contains("[X]") {
+                *line = line.replacen("[X]", "[ ]", 1);
+            } else {
+                return;
+            }
+            let new = out.join("\n") + "\n";
+            let _ = fs::write(&path, &new);
+            self.notes[ni].content =new;
+            self.notes[ni].links = parse_links(&self.notes[ni].content);
+            self.status = "Toggled task".to_string();
+        }
+    }
+
     fn handle_tasks_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Esc | KeyCode::Char('q') => self.tasks_open = false,
@@ -2097,6 +2125,13 @@ impl App {
                     self.reset_link_selection();
                 }
             }
+        } else if let Some(ln) = self
+            .clickable_tasks
+            .iter()
+            .find(|(tx, ty, _)| *ty == y && x >= *tx && x <= tx.saturating_add(4))
+            .map(|(_, _, ln)| *ln)
+        {
+            self.toggle_task_at_line(ln); 
         } else if let Some((_, _, tag)) = self
             .clickable_tags
             .iter()
@@ -2158,13 +2193,19 @@ impl App {
     fn render_preview_clicks(&mut self, area: Rect) {
         self.clickable_links.clear();
         self.clickable_tags.clear();
+        self.clickable_tasks.clear();
         let content = self.selected_note().map(|n| n.content.clone()).unwrap_or_default(); 
         {
             let mut y = area.y + 1;
-            for line in content.lines() {
+            for (ln, line) in content.lines().enumerate() {
                 y += 1;
                 if y > area.y + area.height {
                     return;
+                }
+                let trimmed = line.trim_start();
+                if parse_task(trimmed).is_some() {
+                    let indent = line.len().saturating_sub(trimmed.len()) as u16;
+                    self.clickable_tasks.push((area.x + 1 + indent, y, ln));
                 }
                 let mut x = area.x + 1;
                 for word in line.split_whitespace() {
