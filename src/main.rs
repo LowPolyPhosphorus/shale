@@ -1235,6 +1235,20 @@ impl App {
         };
     }
 
+    fn show_in_explorer(&mut self) {
+        let Some(path) = self.selected_note().map(|n| n.path.clone()) else { return };
+        let arg = format!("/select, {}", path.to_string_lossy());
+        let ok = Command::new("explorer")
+            .arg(arg)
+            .spawn()
+            .is_ok();
+        self.status = if ok {
+            "Opened in File Explorer".to_string()
+        } else {
+            "Could not open File Explorer".to_string()
+        };
+    }
+
     fn move_selected_to(&mut self, folder: &str) {
         let Some(idx) = self.selected_note_idx() else { return };
         let src = self.notes[idx].path.clone();
@@ -2193,6 +2207,7 @@ impl App {
             ("Rename note", 'R'),
             ("Duplicate note", 'Y'),
             ("Copy note path", 'C'),
+            ("Show in File Explorer", 'W'),
             ("Move note", 'm'),
             ("Trash", 'X'),
             ("Switch vault", 'G'),
@@ -2424,6 +2439,7 @@ impl App {
                 self.help_scroll = 0;
                 self.help_open = true;
             }
+            KeyCode::Char('W') => self.show_in_explorer(),
             KeyCode::Char('D') => {
                 if self.selected_note().is_some() {
                     self.confirm_delete = true;
@@ -3673,12 +3689,11 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  n               new note        d   daily note"),
             Line::from("  R               rename (updates links)    D   delete to .trash"),
             Line::from("  C               copy note path"),
+            Line::from("  W               show in File Explorer"),
             Line::from("  T               task list (Space toggles)"),
             Line::from("  o               recent notes"),
             Line::from("  b               bookmark note   B   bookmarks list"),
             Line::from("  z               random note"),
-            Line::from("  b               bookmark note   B   bookmarks list"),
-            Line::from("  z               random note"),   
             Line::styled("Other", head),
             Line::from("  r               reload the vault from disk"),
             Line::from("  ?               this help"),
