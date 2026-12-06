@@ -732,6 +732,51 @@ impl App {
 
     fn update_search(&mut self) {
         self.search_results.clear();
+        let raw = self.search_query.trim().to_string();
+        let (mode, q) = if let Some(v) = raw.strip_prefix("tag:") {
+            ("tag", v.trim().to_lowercase())
+        } else if let Some(v) = raw.strip_prefix("path:") {
+            ("path", v.trim().to_lowercase())
+        } else if let Some(v) = raw.strip_prefix("file:") {
+            ("file", v.trim().to_lowercase())
+        } else {
+            ("text", raw.to_lowercase())
+        };
+        if q.chars().count() < 2 {
+            self.search_state.select(None);
+            return;
+        }
+        'outer: for (i, n) in self.notes.iter().enumerate() {
+            match mode {
+                "tag" => {
+                    let hit = parse_tags(&n.content).iter().any(|t| t.contains(&q));
+                    if hit {
+                        self.search_results.push((i, 0, format!("#{}", q)));
+                        if self.search_results.len() >= 200 { break 'outer; }
+                    }
+                }
+                "path" => {
+                    if n.rel.to_lowercase().contains(&q) {
+                        self.search_results.push((i, 0, n.rel.clone()));
+                        if self.search_results.len() >= 200 { break 'outer; }
+                    }
+                }
+                "file" => {
+                    if n.name.to_lowercase().contains(&q) {
+                        self.search_results.push((i, 0, n.name.clone()));
+                        if self.search_results.len() >= 200 { break 'outer; }
+                    }
+                }
+                _ => {
+                    for (ln, line) in n.content.lines().enumerate() {
+                        if line.to_lowercase().contains(&q) {
+                            self.search_results.push((i, ln, line.trim().to_string()));
+                            if self.search_results.len() >= 200 { break 'outer; }
+                        }
+                    }
+                }
+            }
+        }
         let q = self.search_query.to_lowercase();
         if q.chars().count() >= 2 {
             'outer: for (i, n) in self.notes.iter().enumerate() {
@@ -753,6 +798,11 @@ impl App {
     }
 
     fn replace_all(&mut self) {
+        let raw = self.search_query.trim();
+        if raw.starts_with("tag:") || raw.starts_with("path:") || raw.starts_with("file:") {
+            self.status = "Replace not supported for tag/path/file filters".to_string();
+            return;
+        }
         if self.search_query.chars().count() < 2 {
             self.status = "Type at least 2 characters to replace".to_string();
             return;
