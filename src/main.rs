@@ -23,7 +23,7 @@ use ratatui::{
 use walkdir::WalkDir;
 use regex::Regex;
 use tui_textarea::{CursorMove, TextArea};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 #[derive(PartialEq)]
 enum Focus {
@@ -1212,6 +1212,29 @@ impl App {
         }
     }
 
+    fn copy_note_path(&mut self) {
+        let Some(path) = self.selected_note().map(|n| n.path.clone()) else { return };
+        let text = path.to_string_lossy().to_string();
+        let ok = Command::new("cmd")
+            .args(["/C", "clip"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                if let Some(mut stdin) = child.stdin.take() {
+                    use std::io::Write;
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                child.wait()
+            })
+            .map(|s| s.success())
+            .unwrap_or(false);
+        self.status = if ok {
+            format!("Copied path: {}", text)
+        } else {
+            "Could not copy path".to_string()
+        };
+    }
+
     fn move_selected_to(&mut self, folder: &str) {
         let Some(idx) = self.selected_note_idx() else { return };
         let src = self.notes[idx].path.clone();
@@ -1539,7 +1562,7 @@ impl App {
         } else {
             let name = self.selected_note().map(|n| n.name.clone()).unwrap_or_default();
             self.bookmarks.push(path);
-            self.status = format!("Bookmark '{name}'");
+            self.status = format!("Bookmarked '{name}'");
         }
         self.save_bookmarks();
     }
@@ -2163,14 +2186,13 @@ impl App {
             ("Recent notes", 'o'),
             ("Toggle bookmark", 'b'),
             ("Bookmarks", 'B'),
-            ("Toggle bookmark", 'b'),
-            ("Bookmarks", 'B'),
             ("Random note", 'z'),
             ("Health check", 'u'),
             ("Outline", 'O'),
             ("Properties", 'p'),
             ("Rename note", 'R'),
             ("Duplicate note", 'Y'),
+            ("Copy note path", 'C'),
             ("Move note", 'm'),
             ("Trash", 'X'),
             ("Switch vault", 'G'),
@@ -2415,6 +2437,7 @@ impl App {
                 }
             }
             KeyCode::Char('Y') => self.duplicate_selected(),
+            KeyCode::Char('C') => self.copy_note_path(),
             KeyCode::Char('m') => {
                 if let Some(rel) = self.selected_note().map(|n| n.rel.clone()) {
                     let folder = rel.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default();
@@ -3649,6 +3672,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  E               edit in an external editor"),
             Line::from("  n               new note        d   daily note"),
             Line::from("  R               rename (updates links)    D   delete to .trash"),
+            Line::from("  C               copy note path"),
             Line::from("  T               task list (Space toggles)"),
             Line::from("  o               recent notes"),
             Line::from("  b               bookmark note   B   bookmarks list"),
