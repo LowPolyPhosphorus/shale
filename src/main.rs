@@ -2659,13 +2659,39 @@ fn render_markdown(content: &str, width: usize) -> Vec<Line<'static>> {
             continue;
         }
 
-        // Blockquotes (nested with > >)
         if trimmed.starts_with('>') {
             let mut depth = 0;
             let mut rest = trimmed;
             while let Some(r) = rest.strip_prefix('>') {
                 depth += 1;
                 rest = r.trim_start();
+            }
+            if let Some(inner) = rest.strip_prefix("[!") {
+                if let Some(end) = inner.find(']') {
+                    let kind = inner[..end].trim().to_lowercase();
+                    let title = inner[end + 1..]
+                        .trim_start_matches('-')
+                        .trim_start_matches('+')
+                        .trim();
+                    let label = if title.is_empty() {
+                        kind.to_uppercase()
+                    } else {
+                        title.to_string()
+                    };
+                    let color = match kind.as_str() {
+                        "tip" | "success" | "done" => Color::Green,
+                        "warning" | "caution" | "attention" => Color::Yellow,
+                        "danger" | "error" | "bug" | "failure" => Color::Red,
+                        "example" | "quote" | "abstract" | "summary" => Color::Magenta,
+                        "info" | "todo" => Color::Blue,
+                        _ => Color::Cyan,
+                    };
+                    let style = Style::new().fg(color).add_modifier(Modifier::BOLD);
+                    let mut spans = vec![Span::styled("| ".repeat(depth), Style::new().fg(color))];
+                    spans.push(Span::styled(format!("[!{}] {}", kind, label), style));
+                    lines.push(Line::from(spans));
+                    continue;
+                }
             }
             let qstyle = dim.add_modifier(Modifier::ITALIC);
             let mut spans = vec![Span::styled("| ".repeat(depth), dim)];
