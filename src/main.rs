@@ -151,6 +151,10 @@ struct App {
     find_query: String,
     find_matches: Vec<(usize, String)>,
     find_state: ListState,
+    bookmarks: Vec<PathBuf>,
+    bookmarks_open: bool,
+    bookmark_items: Vec<usize>,
+    bookmark_state: ListState,
 }
 
 impl App {
@@ -293,6 +297,19 @@ impl App {
             find_query: String::new(),
             find_matches: Vec::new(),
             find_state: ListState::default(),
+            bookmarks: read_config()
+                .get("bookmarks")
+                .map(|s| {
+                    s.split(';')
+                        .map(|p| p.trim().to_string())
+                        .filter(|p| !p.is_empty())
+                        .map(PathBuf::from)
+                        .collect()
+                })
+                .unwrap_or_default(),
+            bookmarks_open: false,
+            bookmark_items: Vec::new(),
+            bookmark_state: ListState::default(),
         };
         app.rebuild_rows();
         app.reset_link_selection();
@@ -1017,6 +1034,7 @@ impl App {
             || self.props_open
             || self.palette_open
             || self.find_open
+            || self.bookmarks_open
     }
 
     fn tick(&mut self) {
@@ -1469,6 +1487,74 @@ impl App {
                             .map(|s| s.to_string_lossy().to_string())
                             .unwrap_or_else(|| p.display().to_string());
                         self.status = format!("Opened vault {name}");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn toggle_bookmark(&mut self) {
+        let Some(path) = self.selected_note().map(|n| n.path.clone()) else { return };
+        if let Some(pos) = self.bookmarks.iter().position(|p| *p == path) {
+            self.bookmarks.remove(pos);
+            self.status = "Bookmark removed".to_string();
+        } else {
+            let name = self.selected_note().map(|n| n.name.clone()).unwrap_or_default();
+            self.bookmarks.push(path);
+            self.status = format!("Bookmark '{name}'");
+        }
+        self.save_bookmarks();
+    }
+
+    fn save_bookmarks(&self) {
+        let mut cfg = read_config();
+        let val = self
+            .bookmarks
+            .iter()
+            .map(|p| p.to_string_lossy().to_string())
+            .collect::<Vec<_>>()
+            .join(";");
+        cfg.insert("bookmarks".to_string(), val);
+        let _ = write_config(&cfg);
+    }
+
+    fn open_bookmarks(&mut self) {
+        self.bookmark_items = self
+            .bookmarks
+            .iter()
+            .filter_map(|p| self.notes.iter().position(|n| n.path == *p))
+            .collect();
+        self.bookmark_state.select(if self.bookmark_items.is_empty() {
+            None
+        } else {
+            Some(0)
+        });
+        self.bookmarks_open = true;
+    }
+
+    fn handle_bookmarks_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Esc | KeyCode::Char('q') => self.bookmarks_open = false,
+            KeyCode::Down | KeyCode::Char('j') => self.bookmark_state.select_next(),
+            KeyCode::Up | KeyCode::Char('k') => self.bookmark_state.select_previous(),
+            KeyCode::Enter => {
+                let target = self
+                    .bookmark_state
+                    .selected()
+                    .and_then(|i| self.bookmark_items.get(i).copied());
+                if let Some(idx) = target {
+                    self.jump_to(idx);
+                }
+                self.bookmarks_open = false;
+            }
+            KeyCode::Char('d') | KeyCode::Delete => {
+                if let Some(sel) = self.bookmark_state.selected() {
+                    if let Some(note_idx) = self.bookmark_items.get(sel).copied() {
+                        let path = self.notes[note_idx].path.clone();
+                        self.bookmarks.retain(|p| *p != path);
+                        self.save_bookmarks();
+                        self.open_bookmarks();
                     }
                 }
             }
@@ -2038,6 +2124,8 @@ impl App {
             ("Graph view", 'g'),
             ("Tasks", 'T'),
             ("Recent notes", 'o'),
+            ("Toggle bookmark", 'b'),
+            ("Bookmarks", 'B'),
             ("Random note", 'z'),
             ("Health check", 'u'),
             ("Outline", 'O'),
@@ -2187,6 +2275,10 @@ impl App {
             self.handle_props_key(code);
             return;
         }
+        if self.bookmarks_open {
+            self.handle_bookmarks_key(code);
+            return;
+        }
         let code = match code {
             KeyCode::Char(c) => self
                 .keymap
@@ -2291,6 +2383,8 @@ impl App {
             }
             KeyCode::Char('T') => self.open_tasks(),
             KeyCode::Char('o') => self.open_recent(),
+            KeyCode::Char('b') => self.toggle_bookmark(),
+            KeyCode::Char('B') => self.open_bookmarks(),
             KeyCode::Char('z') => self.open_random_note(),
             KeyCode::Char('u') => self.open_health(),
             KeyCode::Char('p') => self.open_props(),
@@ -3516,6 +3610,26 @@ fn ui(frame: &mut Frame, app: &mut App) {
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
         frame.render_stateful_widget(list, popup, &mut app.task_state);
+    }
+
+    if app.bookmarks_open {
+        let area = frame.area();
+        let w = area.width * 5 / 10;
+        let h = (app.bookmark_items.len() as u16 + 2)
+            .max(3)
+            .min(area.height.saturating_sub(4));
+        let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, h);
+        frame.render_widget(Clear, popup);
+        let items: Vec<ListItem> = app
+            .bookmark_items
+            .iter()
+            .map(|&i| ListItem::new(app.notes[i].rel.as_str()))
+            .collect();
+        let list = List::new(items)
+            .block(Block::bordered().title(" Bookmark - Enter = open, d = remove, Esc = close "))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+            .highlight_symbol("> ");
+        frame.render_stateful_widget(list, popup, &mut app.bookmark_state);
     }
 
     if app.recent_open {
