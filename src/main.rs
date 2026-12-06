@@ -3211,11 +3211,11 @@ fn ui(frame: &mut Frame, app: &mut App) {
         let rendered = render_markdown(&expanded, render_area.width.saturating_sub(2) as usize);
         let max_scroll = rendered.len().saturating_sub(1) as u16;
         app.preview_scroll = app.preview_scroll.min(max_scroll);
+        let back = app.backlinks().len();
         let live_title = format!(
-            " Live preview - {}",
-            app.selected_note()
-                .map(|n| n.name.as_str())
-                .unwrap_or("")
+            " Live preview - {}{}",
+            app.selected_note().map(|n| n.name.as_str()).unwrap_or(""),
+            if back > 0 { format!(" ({back} backlinks)")} else { String::new() }
         );
         frame.render_widget(
             Paragraph::new(rendered)
@@ -3244,11 +3244,19 @@ fn ui(frame: &mut Frame, app: &mut App) {
             frame.render_widget(&*ta, editor_area);
         }
     } else {
+        let back = app.backlinks().len();
         let (title, content) = match app.selected_note() {
-            Some(n) => (format!(" {} ", n.name), n.content.clone()),
+            Some(n) => {
+                let title = if back > 0 {
+                    format!(" {} ({} backlinks) ", n.name, back)
+                } else {
+                    format!(" {} ", n.name)
+                };
+                (title, n.content.clone())
+            }
             None => (
                 " Preview ".to_string(),
-                "This vault has no notes yet. \n\nPress n to create one, or d for today's daily note.".to_string(),
+                "This vault has no notes yet. \n\nPress n to create one or d for today's note.".to_string(),
             ),
         };
         let expanded = expand_embeds(&content, &app.notes, 0);
