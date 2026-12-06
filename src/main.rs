@@ -2176,6 +2176,8 @@ impl App {
             ("Recent notes", 'o'),
             ("Toggle bookmark", 'b'),
             ("Bookmarks", 'B'),
+            ("Toggle bookmark", 'b'),
+            ("Bookmarks", 'B'),
             ("Random note", 'z'),
             ("Health check", 'u'),
             ("Outline", 'O'),
@@ -2323,6 +2325,10 @@ impl App {
         }
         if self.props_open {
             self.handle_props_key(code);
+            return;
+        }
+        if self.bookmarks_open {
+            self.handle_bookmarks_key(code);
             return;
         }
         if self.bookmarks_open {
@@ -3110,10 +3116,19 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Focus::Backlinks => "Backlinks",
             Focus::Preview =>  "Preview",
         };
+        let star = if app
+            .selected_note()
+            .map_or(false, |n| app.bookmarks.iter().any(|p| *p == n.path))
+        {
+            "★ "
+        } else {
+            ""
+        };
         Line::styled(
             format!(
-                " {} | {} pane | {} notes | {} words ? help",
+                " {} | {}{} pane | {} notes | {} words ? help",
                 vault_name,
+                star,
                 pane,
                 app.notes.len(),
                 words
@@ -3132,7 +3147,14 @@ fn ui(frame: &mut Frame, app: &mut App) {
                 format!("{path}/"),
                 Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
             )),
-            TreeRow::Note(i) => ListItem::new(app.notes[*i].rel.as_str()),
+            TreeRow::Note(i) => {
+                let mark = if app.bookmarks.iter().any(|p| *p == app.notes[*i].path) {
+                    "★ "
+                } else {
+                    "  "
+                };
+                ListItem::new(format!("{mark}{}", app.notes[*i].rel))
+            }
         })
         .collect();
     let list = List::new(items)
@@ -3580,7 +3602,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  Ctrl+B/Ctrl+O   hide or show notes list / links panes"),
             Line::styled("Find", head),
             Line::from("  Ctrl+P          quick switcher"),
-            Line::from("  /               search, Tab = replace field, Enter = replace all"),
+            Line::from("  /               search (tag:/path:/file:), Tab = replace field, Enter = replace all"),
             Line::from("  t               browse tags"),
             Line::from("  g               graph view"),
             Line::from("  u               unresolved links and orphans"),
@@ -3593,6 +3615,10 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  R               rename (updates links)    D   delete to .trash"),
             Line::from("  T               task list (Space toggles)"),
             Line::from("  o               recent notes"),
+            Line::from("  b               bookmark note   B   bookmarks list"),
+            Line::from("  z               random note"),
+            Line::from("  b               bookmark note   B   bookmarks list"),
+            Line::from("  z               random note"),   
             Line::styled("Other", head),
             Line::from("  r               reload the vault from disk"),
             Line::from("  ?               this help"),
@@ -3677,6 +3703,26 @@ fn ui(frame: &mut Frame, app: &mut App) {
             .collect();
         let list = List::new(items)
             .block(Block::bordered().title(" Bookmark - Enter = open, d = remove, Esc = close "))
+            .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
+            .highlight_symbol("> ");
+        frame.render_stateful_widget(list, popup, &mut app.bookmark_state);
+    }
+
+    if app.bookmarks_open {
+        let area = frame.area();
+        let w = area.width * 5 / 10;
+        let h = (app.bookmark_items.len() as u16 + 2)
+            .max(3)
+            .max(area.height.saturating_sub(4));
+        let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, h);
+        frame.render_widget(Clear, popup);
+        let items: Vec<ListItem> = app
+            .bookmark_items
+            .iter()
+            .map(|&i| ListItem::new(app.notes[i].rel.as_str()))
+            .collect();
+        let list = List::new(items)
+            .block(Block::bordered().title("  Bookmarks - Enter = open, d = remove, Esc = close "))
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
         frame.render_stateful_widget(list, popup, &mut app.bookmark_state);
