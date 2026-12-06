@@ -2565,7 +2565,22 @@ fn expand_embeds(content: &str, notes: &[Note], depth: u8) -> String {
         if heading.is_empty() {
             return expand_embeds(text, notes, depth + 1);
         }
-        let wanted = heading.trim().to_lowercase();
+        let wanted = heading.trim();
+        if let Some(block) = wanted.strip_prefix('^') {
+            let needle = format!(" ^{}", block.to_lowercase());
+            let found = text.lines().find(|l| l.to_lowercase().ends_with(&needle));
+            return match found {
+                Some(line) => {
+                    let cleaned = Regex::new(r"\s+\^[A-Za-z0-9-]+\s*$")
+                        .unwrap()
+                        .replace(line, "")
+                        .into_owned();
+                    expand_embeds(&cleaned, notes, depth + 1)
+                }
+                None => format!("Block not found: [[{raw}]]"),
+            };
+        }
+        let wanted = wanted.to_lowercase();
         let lines: Vec<&str> = text.lines().collect();
         let Some(start) = heading_line(text, &wanted) else {
             return format!("Heading not found: [[{raw}]]");
