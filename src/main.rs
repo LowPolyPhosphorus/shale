@@ -71,6 +71,8 @@ struct App {
     cursor_row: usize,
     history: Vec<usize>,
     forward: Vec<usize>,
+    tabs: Vec<usize>,
+    active_tab: usize,
     notes_area: Rect,
     preview_width: usize,
     links_rect: Rect,
@@ -218,6 +220,8 @@ impl App {
             cursor_row: 0,
             history: Vec::new(),
             forward: Vec::new(),
+            tabs: Vec::new(),
+            active_tab: 0,
             notes_area: Rect::default(),
             preview_width: 80,
             links_rect: Rect::default(),
@@ -315,6 +319,10 @@ impl App {
         };
         app.rebuild_rows();
         app.reset_link_selection();
+        if let Some(i) = app.selected_note_idx() {
+            app.tabs.push(i);
+            app.active_tab = 0;
+        }
         app
     }
     
@@ -422,6 +430,12 @@ impl App {
     }
 
     fn refresh_after_edit(&mut self) {
+        let tab_paths: Vec<PathBuf> = self
+            .tabs
+            .iter()
+            .filter_map(|&i| self.notes.get(i))
+            .map(|n| n.path.clone())
+            .collect();
         let hist: Vec<PathBuf> = self
             .history
             .iter()
@@ -434,6 +448,18 @@ impl App {
             .filter_map(|&i| self.notes.get(i))
             .map(|n| n.path.clone())
             .collect();
+        self.tabs = tab_paths
+            .iter()
+            .filter_map(|p| self.notes.iter().position(|n| n.path == *p))
+            .collect();
+        if self.tabs.is_empty() {
+            if let Some(i) = self.selected_note_idx() {
+                self.tabs.push(i);
+                self.active_tab = 0;
+            }
+        } else if self.active_tab >= self.tabs.len() {
+            self.active_tab = self.tabs.len() - 1;
+        }
         self.reload();
         self.history = hist
             .iter()
@@ -1037,9 +1063,8 @@ impl App {
                 self.history.push(cur);
             }
             self.forward.clear();
-            self.select_note(idx);
-            self.reset_link_selection();
         }
+        self.open_tab(idx);
     }
 
     fn open_random_note(&mut self) {
@@ -1058,6 +1083,49 @@ impl App {
         let idx = (h.finish() as usize) % self.notes.len();
         self.jump_to(idx);
         self.status = format!("Random: {}", self.notes[idx].name);
+    }
+
+    fn sync_active_tab(&mut self) {
+        if let Some(&idx) = self.tabs.get(self.active_tab) {
+            self.select_note(idx);
+            self.reset_link_selection();
+        }
+    }
+
+    fn open_tab(&mut self, idx: usize) {
+        if let Some(pos) = self.tabs.iter().position(|&t| t == idx) {
+            self.active_tab = pos;
+        } else {
+            self.tabs.push(idx);
+            self.active_tab = self.tabs.len() - 1;
+        }
+        self.select_note(idx);
+        self.reset_link_selection();
+    }
+
+    fn next_tab(&mut self) {
+        if self.tabs.is_empty() { return; }
+        self.active_tab = (self.active_tab + 1) % self.tabs.len();
+        self.sync_active_tab();
+    }
+
+    fn prev_tab(&mut self) {
+        if self.tabs.is_empty() { return; }
+        self.active_tab = if self.active_tab == 0 { self.tabs.len() - 1 } else { self.active_tab - 1 };
+        self.sync_active_tab();
+    }
+
+    fn close_active_tab(&mut self) {
+        if self.tabs.is_empty() { return; }
+        if self.tabs.len() == 1 {
+            self.status = "Can't close last tab".to_string();
+            return;
+        }
+        self.tabs.remove(self.active_tab);
+        if self.active_tab >= self.tabs.len() {
+            self.active_tab = self.tabs.len() - 1;
+        }
+        self.sync_active_tab();
     }
 
     fn any_popup(&self) -> bool {
@@ -2062,8 +2130,7 @@ impl App {
                         self.history.push(cur);
                     }
                     self.forward.clear();
-                    self.select_note(idx);
-                    self.reset_link_selection();
+                    self.jump_to(idx);
                 }
                 self.switcher_open = false;
             }
@@ -2155,8 +2222,7 @@ impl App {
             let idx = row + self.list_state.offset();
             if idx < self.notes.len() {
                 self.focus = Focus::Notes;
-                self.list_state.select(Some(idx));
-                self.reset_link_selection();
+                self.jump_to(idx);
             }
         } else if let Some(row) = row_in(self.links_rect, x, y) {
             let idx = row + self.link_state.offset();
@@ -2298,6 +2364,9 @@ impl App {
             ("Toggle bookmark", 'b'),
             ("Bookmarks", 'B'),
             ("Random note", 'z'),
+            ("Next tab", ']'),
+            ("Previus tab", '['),
+            ("Close tab", 'x'),
             ("Health check", 'u'),
             ("Outline", 'O'),
             ("Properties", 'p'),
@@ -2497,12 +2566,7 @@ impl App {
                         .and_then(|i| self.backlinks().get(i).map(|n| n.path.clone()));
                     if let Some(path) = target {
                         if let Some(note_idx) = self.notes.iter().position(|n| n.path == path) {
-                            if let Some(cur) = self.selected_note_idx() {
-                                self.history.push(cur);
-                            }
-                            self.forward.clear();
-                            self.select_note(note_idx);
-                            self.reset_link_selection();
+                            self.jump_to(note_idx);
                         }
                     }
                 } else if self.focus == Focus::Notes {
@@ -2516,6 +2580,9 @@ impl App {
             KeyCode::Backspace | KeyCode::Char('h') => self.go_back(),
             KeyCode::Char('l') => self.go_forward(),
             KeyCode::Char('r') => self.reload(),
+            KeyCode::Char('[') => self.prev_tab(),
+            KeyCode::Char(']') => self.next_tab(),
+            KeyCode::Char('x') if self.focus != Focus::Preview => self.close_active_tab(),
             KeyCode::Char('c') if self.focus == Focus::Preview => {
                 self.clickable_links.clear();
                 self.clickable_tags.clear();
@@ -3234,8 +3301,25 @@ fn write_config(map: &std::collections::HashMap<String, String>) -> io::Result<P
 } 
 
 fn ui(frame: &mut Frame, app: &mut App) {
-    let [body, status_area] =
-        Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
+    let [tab_area, body, status_area] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
+    let tab_line = if app.tabs.is_empty() {
+        Line::styled(" (no tabs) ", Style::new().fg(Color::DarkGray))
+    } else {
+        let mut spans: Vec<Span> = Vec::new();
+        for (i, note_idx) in app.tabs.iter().enumerate() {
+            let name = app.notes.get(*note_idx).map(|n| n.name.as_str()).unwrap_or("?");
+            let style = if i == app.active_tab {
+                Style::new().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
+            } else {
+                Style::new().fg(Color::DarkGray)
+            }; 
+            spans.push(Span::styled(format!(" {} ", name), style));
+            spans.push(Span::raw(" "));
+        }
+        Line::from(spans)
+    };
+    frame.render_widget(Paragraph::new(tab_line), tab_area);
     let left_pct: u16 = if app.show_left { 30 } else { 0 };
     let links_h: u16 = if app.show_links { 10 } else { 0 };
     let [left, right] = Layout::horizontal([
