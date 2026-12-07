@@ -23,7 +23,7 @@ use ratatui::{
 use walkdir::WalkDir;
 use regex::Regex;
 use tui_textarea::{CursorMove, TextArea};
-use std::process::{Command};
+use std::process::{Command, Stdio};
 
 #[derive(PartialEq)]
 enum Focus {
@@ -1240,9 +1240,32 @@ impl App {
         };
     }
 
+    fn copy_wiki_link(&mut self) {
+        let Some(name) = self.selected_note().map(|n| n.name.clone()) else { return };
+        let text = format!("[[{}]]", name);
+        let ok = Command::new("cmd")
+            .args(["/C", "clip"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                if let Some(mut stdin) = child.stdin.take() {
+                    use std::io::Write;
+                    let _ = stdin.write_all(text.as_bytes());
+                }
+                child.wait()
+            })
+            .map(|s| s.success())
+            .unwrap_or(false);
+        self.status = if ok {
+            format!("Copied link: {}", text)
+        } else {
+            "Could not copy link".to_string()
+        };
+    }
+
     fn show_in_explorer(&mut self) {
         let Some(path) = self.selected_note().map(|n| n.path.clone()) else { return };
-        let arg = format!("/select, {}", path.to_string_lossy());
+        let arg = format!("/select,{}", path.to_string_lossy());
         let ok = Command::new("explorer")
             .arg(arg)
             .spawn()
@@ -2281,6 +2304,7 @@ impl App {
             ("Rename note", 'R'),
             ("Duplicate note", 'Y'),
             ("Copy note path", 'C'),
+            ("Copy wiki link", 'v'),
             ("Show in File Explorer", 'W'),
             ("Move note", 'm'),
             ("Trash", 'X'),
@@ -2514,6 +2538,7 @@ impl App {
                 self.help_open = true;
             }
             KeyCode::Char('W') => self.show_in_explorer(),
+            KeyCode::Char('v') => self.copy_wiki_link(),
             KeyCode::Char('D') => {
                 if self.selected_note().is_some() {
                     self.confirm_delete = true;
@@ -3763,6 +3788,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  n               new note        d   daily note"),
             Line::from("  R               rename (updates links)    D   delete to .trash"),
             Line::from("  C               copy note path"),
+            Line::from("  v               copy wiki link ([[name]])"),
             Line::from("  W               show in File Explorer"),
             Line::from("  T               task list (Space toggles)"),
             Line::from("  o               recent notes"),
