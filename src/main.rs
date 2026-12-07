@@ -319,7 +319,26 @@ impl App {
         };
         app.rebuild_rows();
         app.reset_link_selection();
-        if let Some(i) = app.selected_note_idx() {
+        let cfg = read_config();
+        let saved_tabs: Vec<usize> = cfg
+            .get("tabs")
+            .map(|s| {
+                s.split(';')
+                    .map(|p| p.trim().to_string())
+                    .filter(|p| !p.is_empty())
+                    .filter_map(|p| app.notes.iter().position(|n| n.path == PathBuf::from(&p)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !saved_tabs.is_empty() {
+            app.tabs = saved_tabs;
+            let at = cfg
+                .get("active_tab")
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0);
+            app.active_tab = at.min(app.tabs.len().saturating_sub(1));
+            app.sync_active_tab();
+        } else if let Some(i) = app.selected_note_idx() {
             app.tabs.push(i);
             app.active_tab = 0;
         }
@@ -1092,6 +1111,20 @@ impl App {
         }
     }
 
+    fn save_tabs(&self) {
+        let mut cfg = read_config();
+        let val = self
+            .tabs
+            .iter()
+            .filter_map(|&i| self.notes.get(i))
+            .map(|n| n.path.to_string_lossy().to_string())
+            .collect::<Vec<_>>()
+            .join(";");
+        cfg.insert("tabs".to_string(), val);
+        cfg.insert("active_tab".to_string(), self.active_tab.to_string());
+        let _ = write_config(&cfg);
+    }
+
     fn open_tab(&mut self, idx: usize) {
         if let Some(pos) = self.tabs.iter().position(|&t| t == idx) {
             self.active_tab = pos;
@@ -1101,18 +1134,21 @@ impl App {
         }
         self.select_note(idx);
         self.reset_link_selection();
+        self.save_tabs();
     }
 
     fn next_tab(&mut self) {
         if self.tabs.is_empty() { return; }
         self.active_tab = (self.active_tab + 1) % self.tabs.len();
         self.sync_active_tab();
+        self.save_tabs();
     }
 
     fn prev_tab(&mut self) {
         if self.tabs.is_empty() { return; }
         self.active_tab = if self.active_tab == 0 { self.tabs.len() - 1 } else { self.active_tab - 1 };
         self.sync_active_tab();
+        self.save_tabs();
     }
 
     fn close_active_tab(&mut self) {
@@ -1126,6 +1162,7 @@ impl App {
             self.active_tab = self.tabs.len() - 1;
         }
         self.sync_active_tab();
+        self.save_tabs();
     }
 
     fn any_popup(&self) -> bool {
