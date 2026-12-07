@@ -23,7 +23,7 @@ use ratatui::{
 use walkdir::WalkDir;
 use regex::Regex;
 use tui_textarea::{CursorMove, TextArea};
-use std::process::{Command, Stdio};
+use std::process::{Command};
 
 #[derive(PartialEq)]
 enum Focus {
@@ -579,6 +579,9 @@ impl App {
 
         match key.code {
             KeyCode::Char('s') if ctrl => self.save_editor(),
+            KeyCode::Enter if ctrl => {
+                self.follow_editor_link();
+            }
             KeyCode::Char('z') if ctrl => {
                 if let Some(ta) = self.editor.as_mut() {
                     ta.undo();
@@ -1968,6 +1971,36 @@ impl App {
             }
             KeyCode::Char(c) => self.prompt_text.push(c),
             _ => {}
+        }
+    }
+
+    fn follow_editor_link(&mut self) {
+        let Some(ta) = self.editor.as_ref() else { return };
+        let (row, col) = ta.cursor();
+        let Some(line) = ta.lines().get(row) else { return };
+        let chars: Vec<char> = line.chars().collect();
+        let c = col.min(chars.len().saturating_sub(1));
+        let left = chars[..=c].iter().collect::<String>().rfind("[[");
+        let right_rel = chars[c..].iter().collect::<String>().find("]]");
+        let Some(l) = left else {
+            self.status = "No [[link]] under cursor".to_string();
+            return;
+        };
+        let Some(r) = right_rel else {
+            self.status = "No [[link]] under cursor".to_string();
+            return;
+        };
+        let r_abs = c + r + 2;
+        if r_abs <= l + 2 || l + 2 > chars.len() { return }
+        let inner: String = chars[l + 2..r_abs - 2].iter().collect();
+        let target = inner.split('|').next().unwrap_or(&inner).trim().to_string();
+        if target.is_empty() { return; }
+        if let Some(idx) = resolve_link(&self.notes, &target) {
+            if self.editor_dirty { self.save_editor(); }
+            self.editor = None;
+            self.jump_to(idx);
+        } else {
+            self.status = format!("No note for '{target}'");
         }
     }
 
@@ -3725,7 +3758,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  p               frontmatter properties (a adds one)"),
             Line::from("  O               outline (headings of this note)"),
             Line::styled("Write", head),
-            Line::from("  e               edit in the app (Ctrl+S save, Ctrl+Z/Y undo/redo, Esc exit)"),
+            Line::from("  e               edit (Ctrl+S save, Ctrl+Z/Y undo/redo, Ctrl+Enter follow link)"),
             Line::from("  E               edit in an external editor"),
             Line::from("  n               new note        d   daily note"),
             Line::from("  R               rename (updates links)    D   delete to .trash"),
