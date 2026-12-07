@@ -6,7 +6,7 @@
 
 <p align="center">
     A terminal notes app for Markdown vaults, written in Rust.<br>
-    Wikilinks, backlinks, a link, graphs, tags, tasks and an built-in editor, all from your keyboard.
+    Wikilinks, backlinks, tags, tasks, tabs, split view, graphs, tags, tasks and an built-in editor, all from your keyboard.
 </p>
 
 ![alt text](images/selected-note.png)
@@ -44,6 +44,15 @@ Shale reads a folder of `.md` files, the same layout Obsidian uses, so you can p
 - Remappable keybindings from the config file
 - Sort by name or modified date, word count in the status bar
 - Live reload when files change on disk
+- Tabs: `[` / `]` switch tabs, `x` closes active tab (restored on launch).
+- Split pane: `\` toggles split, `|` pins current note to split, `Tab` switches pane focus
+- Bookmarks: `b` toggle bookmark, `B` open bookmarks list (saved in config).
+- Search/palette: `:` command palette, `f` find in note, `/` search supports `tag:`, `path:`, `file:`.
+- Editor: `Ctrl+Z` / `Ctrl+Y` undo/redo, `Ctrl+Enter` follows `[[link]]` under cursor.
+- Note actions: `m` move, `Y` duplicate, `C` copy path, `v` copy wiki link, `W` show in file explorer, `z` random note.
+- Preview: `Home` / `End` jump top/bottom, backlink count in title, clickable task checkboxes, callouts render.
+- Links/embeds: unresolved `[[links]]` create on follow; supports `![[note#Heading]]` and `![[note#^block]]` embeds.
+- Templates (config): `note_template = C:\path\to\note.md` uses `{{date}} {{time}} {{title}}`; `daily_template` uses `{date} {time} {title}`.
 
 ![Graph view](images/graph.png)
 
@@ -140,6 +149,8 @@ Optional file at `%APPDATA%\shale\config.txt` (or `~/config/shale/config.txt`):
 ```
 vault = C:\Users\you\Documents\notes
 editor = code --wait
+daily_template = C:\path\to\daily-template.md
+note_template = C:\path\to\note-template.md
 ```
 
 ## Limitations
