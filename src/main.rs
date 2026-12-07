@@ -74,6 +74,9 @@ struct App {
     tabs: Vec<usize>,
     active_tab: usize,
     tab_scroll: u16,
+    split: bool,
+    split_idx: Option<usize>,
+    split_scroll: u16,
     notes_area: Rect,
     preview_width: usize,
     links_rect: Rect,
@@ -224,6 +227,9 @@ impl App {
             tabs: Vec::new(),
             active_tab: 0,
             tab_scroll: 0,
+            split: false,
+            split_idx: None,
+            split_scroll: 0,
             notes_area: Rect::default(),
             preview_width: 80,
             links_rect: Rect::default(),
@@ -451,6 +457,7 @@ impl App {
     }
 
     fn refresh_after_edit(&mut self) {
+        let split_path = self.split_idx.and_then(|i| self.notes.get(i)).map(|n| n.path.clone());
         let tab_paths: Vec<PathBuf> = self
             .tabs
             .iter()
@@ -490,6 +497,7 @@ impl App {
             .iter()
             .filter_map(|p| self.notes.iter().position(|n| n.path == *p))
             .collect();
+        self.split_idx = split_path.and_then(|p| self.notes.iter().position(|n| n.path == *p));
     }
 
     fn current_dir(&self) -> PathBuf {
@@ -2406,6 +2414,8 @@ impl App {
             ("Next tab", ']'),
             ("Previus tab", '['),
             ("Close tab", 'x'),
+            ("Toggle split pane", '\\'),
+            ("Pin note to split", '|'),
             ("Health check", 'u'),
             ("Outline", 'O'),
             ("Properties", 'p'),
@@ -2622,6 +2632,25 @@ impl App {
             KeyCode::Char('[') => self.prev_tab(),
             KeyCode::Char(']') => self.next_tab(),
             KeyCode::Char('x') if self.focus != Focus::Preview => self.close_active_tab(),
+            KeyCode::Char('\\') => {
+                self.split = !self.split;
+                if self.split && self.split_idx.is_none() {
+                    self.split_idx = self.selected_note_idx();
+                }
+                self.status = if self.split { "Split on".to_string() } else { "Split off".to_string() };
+            }
+            KeyCode::Char('|') => {
+                self.split_idx = self.selected_note_idx();
+                self.split = true;
+                self.split_scroll = 0;
+                self.status = "Pinned note to split pane".to_string();
+            }
+            KeyCode::Char('-') if self.split => {
+                self.split_scroll = self.split_scroll.saturating_sub(3);
+            }
+            KeyCode::Char('=') if self.split => {
+                self.split_scroll = self.split_scroll.saturating_add(3);
+            }
             KeyCode::Char('c') if self.focus == Focus::Preview => {
                 self.clickable_links.clear();
                 self.clickable_tags.clear();
@@ -3522,6 +3551,12 @@ fn ui(frame: &mut Frame, app: &mut App) {
         }
     } else {
         let back = app.backlinks().len();
+        let (main_area, split_area) = if app.split {
+            let [l, r] = Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(preview_area);
+            (l, Some(r))
+        } else {
+            (preview_area, None)
+        };
         let (title, content) = match app.selected_note() {
             Some(n) => {
                 let title = if back > 0 {
@@ -3537,13 +3572,13 @@ fn ui(frame: &mut Frame, app: &mut App) {
             ),
         };
         let expanded = expand_embeds(&content, &app.notes, 0);
-        let mut rendered =render_markdown(&expanded, preview_area.width.saturating_sub(2) as usize);
+        let mut rendered =render_markdown(&expanded, main_area.width.saturating_sub(2) as usize);
         app.clickable_links.clear();
         app.clickable_tags.clear();
         let max_scroll = rendered.len().saturating_sub(1) as u16;
         app.preview_scroll = app.preview_scroll.min(max_scroll);
         app.cursor_row = app.cursor_row.min(rendered.len().saturating_sub(1));
-        let visible_rows = preview_area.height.saturating_sub(2) as usize;
+        let visible_rows = main_area.height.saturating_sub(2) as usize;
         if app.cursor_row >= app.preview_scroll as usize + visible_rows {
             app.preview_scroll = (app.cursor_row + 1 - visible_rows) as u16;
         } else if app.cursor_row < app.preview_scroll as usize {
@@ -3566,9 +3601,26 @@ fn ui(frame: &mut Frame, app: &mut App) {
             )
             .wrap(Wrap { trim: false })
             .scroll((app.preview_scroll, 0));
-        frame.render_widget(preview, preview_area);
+        frame.render_widget(preview, main_area);
         if app.focus == Focus::Preview {
-            app.render_preview_clicks(preview_area);
+            app.render_preview_clicks(main_area);
+        }
+        if let Some(sarea) = split_area {
+            let (stitle, scontent) = match app.split_idx.and_then(|i| app.notes.get(i)) {
+                Some(n) => (format!(" {} [split] ", n.name), n.content.clone()),
+                None => (" Split ".to_string(), "No note pinned. Press | to pin current note.".to_string()),
+            };
+            let sexp = expand_embeds(&scontent, &app.notes, 0);
+            let srendered = render_markdown(&sexp, sarea.width.saturating_sub(2) as usize);
+            let smax = srendered.len().saturating_sub(1) as u16;
+            app.split_scroll = app.split_scroll.min(smax);
+            frame.render_widget(
+                Paragraph::new(srendered)
+                    .block(Block::bordered().title(stitle))
+                    .wrap(Wrap { trim: false })
+                    .scroll((app.split_scroll, 0)),
+                sarea,
+            );
         }
 
         if app.notes.is_empty() {
@@ -3939,6 +3991,8 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  q, Esc          quit"),
             Line::from("  s               toggle sort (name / modified)"),
             Line::from("  Ctrl+g          switch vault"),
+            Line::from("  \\              toggle split pane   | pin note to split"),
+            Line::from("  - / =           scroll split pane"),
             Line::from(""),
             Line::styled(
                 "j/k or PgUp/PgDn scroll, any other key closes", 
