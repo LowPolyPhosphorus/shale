@@ -77,6 +77,14 @@ struct App {
     split: bool,
     split_idx: Option<usize>,
     split_scroll: u16,
+    split_cursor: usize,
+    split_tabs: Vec<usize>,
+    split_active_tab: usize,
+    split_tab_scroll: u16,
+    split_history: Vec<usize>,
+    split_forward: Vec<usize>,
+    split_note: Option<usize>,
+    pane_focus: usize,
     notes_area: Rect,
     preview_width: usize,
     links_rect: Rect,
@@ -230,6 +238,14 @@ impl App {
             split: false,
             split_idx: None,
             split_scroll: 0,
+            split_cursor: 0,
+            split_tabs: Vec::new(),
+            split_active_tab: 0,
+            split_tab_scroll: 0,
+            split_history: Vec::new(),
+            split_forward: Vec::new(),
+            split_note: None,
+            pane_focus: 0,
             notes_area: Rect::default(),
             preview_width: 80,
             links_rect: Rect::default(),
@@ -382,6 +398,10 @@ impl App {
             .and_then(|row| match row { TreeRow::Note(i) => Some(*i), _ => None })
     }
 
+    fn focused_note_idx(&self) -> Option<usize> {
+        if self.split && self.pane_focus == 1 { self.split_note } else { self.selected_note_idx() }
+    }
+
     fn select_note(&mut self, i: usize) {
         if let Some(r) = self.rows.iter().position(|row| matches!(row, TreeRow::Note(n) if *n == i)) {
             self.list_state.select(Some(r));
@@ -457,7 +477,6 @@ impl App {
     }
 
     fn refresh_after_edit(&mut self) {
-        let split_path = self.split_idx.and_then(|i| self.notes.get(i)).map(|n| n.path.clone());
         let tab_paths: Vec<PathBuf> = self
             .tabs
             .iter()
@@ -488,6 +507,10 @@ impl App {
         } else if self.active_tab >= self.tabs.len() {
             self.active_tab = self.tabs.len() - 1;
         }
+        let split_path = self.split_idx.and_then(|i| self.notes.get(i)).map(|n| n.path.clone());
+        let split_tab_paths: Vec<PathBuf> = self.split_tabs.iter().filter_map(|&i| self.notes.get(i)).map(|n| n.path.clone()).collect();
+        let split_hist: Vec<PathBuf> = self.split_history.iter().filter_map(|&i| self.notes.get(i)).map(|n| n.path.clone()).collect();
+        let split_fwd: Vec<PathBuf> = self.split_forward.iter().filter_map(|&i| self.notes.get(i)).map(|n| n.path.clone()).collect();
         self.reload();
         self.history = hist
             .iter()
@@ -498,6 +521,10 @@ impl App {
             .filter_map(|p| self.notes.iter().position(|n| n.path == *p))
             .collect();
         self.split_idx = split_path.and_then(|p| self.notes.iter().position(|n| n.path == *p));
+        self.split_tabs = split_tab_paths.iter().filter_map(|p| self.notes.iter().position(|n| n.path == *p)).collect();
+        self.split_history = split_hist.iter().filter_map(|p| self.notes.iter().position(|n| n.path == *p)).collect();
+        self.split_forward = split_fwd.iter().filter_map(|p| self.notes.iter().position(|n| n.path == *p)).collect();
+        if self.split_idx.is_none() { self.pane_focus = 0; }
     }
 
     fn current_dir(&self) -> PathBuf {
@@ -1173,6 +1200,48 @@ impl App {
         }
         self.sync_active_tab();
         self.save_tabs();
+    }
+
+    fn pane_note(&self, pane: usize) -> Option<usize> {
+        if pane == 1 { self.split_idx } else { self.selected_note_idx() }
+    }
+    
+    fn set_pane_note(&mut self, pane: usize, idx: usize) {
+        if pane == 1 {
+            self.split_idx = Some(idx);
+            self.split_scroll = 0;
+            self.split_cursor = 0;
+        } else {
+            self.select_note(idx);
+            self.reset_link_selection();
+        }
+    }
+    
+    fn pane_open_tab(&mut self, pane: usize, idx: usize) {
+        if pane == 1 {
+            if let Some(pos) = self.split_tabs.iter().position(|&t| t == idx) {
+                self.split_active_tab = pos;
+            } else {
+                self.split_tabs.push(idx);
+                self.split_active_tab = self.split_tabs.len() - 1;
+            }
+            self.split_idx = Some(idx);
+            self.split_scroll = 0;
+            self.split_cursor = 0;
+        } else {
+            self.open_tab(idx);
+        }
+    }
+    
+    fn pane_jump_to(&mut self, pane: usize, idx: usize) {
+        let cur = self.pane_note(pane);
+        if cur != Some(idx) {
+            if let Some(c) = cur {
+                if pane == 1 { self.split_history.push(c); } else { self.history.push(c); }
+            }
+            if pane == 1 { self.split_forward.clear(); } else { self.forward.clear(); }
+        }
+        self.pane_open_tab(pane, idx);
     }
 
     fn any_popup(&self) -> bool {
@@ -2231,7 +2300,8 @@ impl App {
         let Some(target) = note.links.get(i).cloned() else { return };
         let original = link_original(&note.content, &target).unwrap_or_else(|| target.clone());
         if let Some(idx) = resolve_link(&self.notes, &target) {
-            self.jump_to(idx);
+            let p = if self.split { self.pane_focus } else { 0 };
+            self.pane_jump_to(p, idx);
             if let Some((_, h)) = target.split_once('#') {
                 let wanted = h.trim().to_lowercase();
                 if let Some(ln) = heading_line(&self.notes[idx].content, &wanted) {
@@ -2281,7 +2351,8 @@ impl App {
             let idx = row + self.list_state.offset();
             if idx < self.notes.len() {
                 self.focus = Focus::Notes;
-                self.jump_to(idx);
+                let p = if self.split { self.pane_focus } else { 0 };
+                self.pane_jump_to(p, idx);
             }
         } else if let Some(row) = row_in(self.links_rect, x, y) {
             let idx = row + self.link_state.offset();
@@ -2298,12 +2369,8 @@ impl App {
                 self.focus = Focus::Backlinks;
                 self.back_state.select(Some(idx));
                 if let Some(note_idx) = self.notes.iter().position(|n| n.path == path) {
-                    if let Some(cur) = self.selected_note_idx() {
-                        self.history.push(cur);
-                    }
-                    self.forward.clear();
-                    self.select_note(note_idx);
-                    self.reset_link_selection();
+                    let p = if self.split { self.pane_focus } else { 0 };
+                    self.pane_jump_to(p, note_idx);
                 }
             }
         } else if let Some(ln) = self
@@ -2595,10 +2662,6 @@ impl App {
             self.handle_bookmarks_key(code);
             return;
         }
-        if self.bookmarks_open {
-            self.handle_bookmarks_key(code);
-            return;
-        }
         let code = match code {
             KeyCode::Char(c) => self
                 .keymap
@@ -2610,24 +2673,42 @@ impl App {
         match code {
             KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
             KeyCode::Tab | KeyCode::BackTab => {
-                self.focus = match self.focus {
-                    Focus::Notes => Focus::Links,
-                    Focus::Links => Focus::Backlinks,
-                    Focus::Backlinks => Focus::Preview,
-                    Focus::Preview => Focus::Notes,
-                };
+                if self.split {
+                    if self.pane_focus == 0 {
+                        self.pane_focus = 1;
+                        self.focus = Focus::Preview;
+                        self.status = "Focus: split pane".to_string();
+                    } else {
+                        self.pane_focus = 0;
+                        self.focus = Focus::Preview;
+                        self.status = "Focus: main pane".to_string();
+                    }
+                } else {
+                    self.focus = match self.focus {
+                        Focus::Notes => Focus::Links,
+                        Focus::Links => Focus::Backlinks,
+                        Focus::Backlinks => Focus::Preview,
+                        Focus::Preview => Focus::Notes,
+                    };
+                }
             }
             KeyCode::Down | KeyCode::Char('j') => match self.focus {
                 Focus::Notes => self.move_note_selection(1),
                 Focus::Links => self.link_state.select_next(),
                 Focus::Backlinks => self.back_state.select_next(),
-                Focus::Preview => self.move_view_cursor(1),
+                Focus::Preview => {
+                    if self.split && self.pane_focus == 1 { self.split_cursor = self.split_cursor.saturating_add(1); }
+                    else { self.move_view_cursor(1); }
+                }
             }, 
             KeyCode::Up | KeyCode::Char('k') => match self.focus {
                 Focus::Notes => self.move_note_selection(-1),
                 Focus::Links => self.link_state.select_previous(),
                 Focus::Backlinks => self.back_state.select_previous(),
-                Focus::Preview => self.move_view_cursor(-1),
+                Focus::Preview => {
+                    if self.split && self.pane_focus == 1 { self.split_cursor = self.split_cursor.saturating_sub(1); }
+                    else { self.move_view_cursor(-1); }
+                }
             },
             KeyCode::Enter => {
                 if self.focus == Focus::Links {
@@ -2639,7 +2720,8 @@ impl App {
                         .and_then(|i| self.backlinks().get(i).map(|n| n.path.clone()));
                     if let Some(path) = target {
                         if let Some(note_idx) = self.notes.iter().position(|n| n.path == path) {
-                            self.jump_to(note_idx);
+                            let p = if self.split { self.pane_focus } else { 0 };
+                            self.pane_jump_to(p, note_idx);
                         }
                     }
                 } else if self.focus == Focus::Notes {
@@ -3392,6 +3474,10 @@ fn write_config(map: &std::collections::HashMap<String, String>) -> io::Result<P
     Ok(path)
 } 
 
+fn self_pane_note<'a>(notes: &'a [Note], idx: Option<usize>) -> Option<&'a Note> {
+    idx.and_then(|i| notes.get(i))
+}
+
 fn ui(frame: &mut Frame, app: &mut App) {
     let [tab_area, body, status_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
@@ -3632,16 +3718,34 @@ fn ui(frame: &mut Frame, app: &mut App) {
         }
         if let Some(sarea) = split_area {
             let (stitle, scontent) = match app.split_idx.and_then(|i| app.notes.get(i)) {
-                Some(n) => (format!(" {} [split] ", n.name), n.content.clone()),
+                Some(n) => (format!(" {} [split{}] ", n.name, if app.pane_focus == 1 { " *" } else { "" }), n.content.clone()),
                 None => (" Split ".to_string(), "No note pinned. Press | to pin current note.".to_string()),
             };
             let sexp = expand_embeds(&scontent, &app.notes, 0);
-            let srendered = render_markdown(&sexp, sarea.width.saturating_sub(2) as usize);
+            let mut srendered = render_markdown(&sexp, sarea.width.saturating_sub(2) as usize);
+            app.split_cursor = app.split_cursor.min(srendered.len().saturating_sub(1));
+            let svisible = sarea.height.saturating_sub(2) as usize;
+            if app.split_cursor >= app.split_scroll as usize + svisible {
+                app.split_scroll = (app.split_cursor + 1 - svisible) as u16;
+            } else if app.split_cursor < app.split_scroll as usize {
+                app.split_scroll = app.split_cursor as u16;
+            }
+            if app.pane_focus == 1 {
+                if let Some(line) = srendered.get_mut(app.split_cursor) {
+                    for span in &mut line.spans {
+                        span.style = span.style.add_modifier(Modifier::REVERSED);
+                    }
+                }
+            }
             let smax = srendered.len().saturating_sub(1) as u16;
             app.split_scroll = app.split_scroll.min(smax);
             frame.render_widget(
                 Paragraph::new(srendered)
-                    .block(Block::bordered().title(stitle))
+                    .block(
+                        Block::bordered()
+                            .title(stitle)
+                            .border_style(if app.pane_focus == 1 { Style::new().fg(Color::Yellow) } else { Style::new() }),
+                        )
                     .wrap(Wrap { trim: false })
                     .scroll((app.split_scroll, 0)),
                 sarea,
@@ -4016,7 +4120,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  q, Esc          quit"),
             Line::from("  s               toggle sort (name / modified)"),
             Line::from("  Ctrl+g          switch vault"),
-            Line::from("  \\              toggle split pane   | pin note to split"),
+            Line::from("  \\              toggle split   | pin to split  Tab switches pane when split on"),
             Line::from("  - / =           scroll split pane"),
             Line::from(""),
             Line::styled(
