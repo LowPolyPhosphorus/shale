@@ -73,6 +73,7 @@ struct App {
     forward: Vec<usize>,
     tabs: Vec<usize>,
     active_tab: usize,
+    tab_scroll: u16,
     notes_area: Rect,
     preview_width: usize,
     links_rect: Rect,
@@ -222,6 +223,7 @@ impl App {
             forward: Vec::new(),
             tabs: Vec::new(),
             active_tab: 0,
+            tab_scroll: 0,
             notes_area: Rect::default(),
             preview_width: 80,
             links_rect: Rect::default(),
@@ -3344,8 +3346,16 @@ fn ui(frame: &mut Frame, app: &mut App) {
         Line::styled(" (no tabs) ", Style::new().fg(Color::DarkGray))
     } else {
         let mut spans: Vec<Span> = Vec::new();
+        let mut pos: u16 = 0;
+        let mut active_start: u16 = 0;
+        let mut active_end: u16 = 0;
         for (i, note_idx) in app.tabs.iter().enumerate() {
             let name = app.notes.get(*note_idx).map(|n| n.name.as_str()).unwrap_or("?");
+            let w = name.chars().count() as u16 + 3;
+            if i == app.active_tab {
+                active_start = pos;
+                active_end = pos + w;
+            }
             let style = if i == app.active_tab {
                 Style::new().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else {
@@ -3353,10 +3363,18 @@ fn ui(frame: &mut Frame, app: &mut App) {
             }; 
             spans.push(Span::styled(format!(" {} ", name), style));
             spans.push(Span::raw(" "));
+            pos += w;
+        }
+        let width = tab_area.width.saturating_sub(1);
+        if active_start < app.tab_scroll {
+            app.tab_scroll = active_start;
+        }
+        if active_end > app.tab_scroll + width {
+            app.tab_scroll = active_end.saturating_sub(width);
         }
         Line::from(spans)
     };
-    frame.render_widget(Paragraph::new(tab_line), tab_area);
+    frame.render_widget(Paragraph::new(tab_line).scroll((0, app.tab_scroll)), tab_area);
     let left_pct: u16 = if app.show_left { 30 } else { 0 };
     let links_h: u16 = if app.show_links { 10 } else { 0 };
     let [left, right] = Layout::horizontal([
