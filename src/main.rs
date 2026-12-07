@@ -2138,7 +2138,19 @@ impl App {
             self.editor = None;
             self.jump_to(idx);
         } else {
-            self.status = format!("No note for '{target}'");
+            if self.editor_dirty { self.save_editor(); }
+            self.editor = None;
+            if let Some(cur) = self.selected_note_idx() {
+                self.history.push(cur);
+            }
+            self.forward.clear();
+            let clean = target.split('#').next().unwrap_or(&target)
+                .trim().trim_start_matches("./").replace('\\', "/");
+            let (dir, name) = match clean.rsplit_once('/') {
+                Some((parent, leaf)) => (self.vault.join(parent), leaf.to_string()),
+                None => (self.current_dir(), clean.clone()),
+            };
+            self.create_note_in(&dir, &name);
         }
     }
 
@@ -2314,6 +2326,18 @@ impl App {
                 self.forward.clear();
                 self.select_note(idx);
                 self.reset_link_selection();
+            } else {
+                if let Some(cur) = self.selected_note_idx() {
+                    self.history.push(cur);
+                }
+                self.forward.clear();
+                let clean = link.split('#').next().unwrap_or(&link)
+                    .trim().trim_start_matches("./").replace('\\', "/");
+                let (dir, name) = match clean.rsplit_once('/') {
+                    Some((parent, leaf)) => (self.vault.join(parent), leaf.to_string()),
+                    None => (self.current_dir(), clean.clone()),
+                };
+                self.create_note_in(&dir, &name);
             }
         }
     }
@@ -3557,6 +3581,7 @@ fn ui(frame: &mut Frame, app: &mut App) {
         } else {
             (preview_area, None)
         };
+        app.preview_width = main_area.width.saturating_sub(2) as usize;
         let (title, content) = match app.selected_note() {
             Some(n) => {
                 let title = if back > 0 {
