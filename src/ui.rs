@@ -208,6 +208,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         let mut rendered =render_markdown(&expanded, main_area.width.saturating_sub(2) as usize, &app.notes);
         app.clickable_links.clear();
         app.clickable_tags.clear();
+        app.clickable_tasks.clear();
         let max_scroll = rendered.len().saturating_sub(1) as u16;
         app.preview_scroll = app.preview_scroll.min(max_scroll);
         app.cursor_row = app.cursor_row.min(rendered.len().saturating_sub(1));
@@ -236,7 +237,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             .scroll((app.preview_scroll, 0));
         frame.render_widget(preview, main_area);
         if app.focus == Focus::Preview {
-            app.render_preview_clicks(main_area);
+            app.render_preview_clicks(main_area, &content, 0);
         }
         if let Some(sarea) = split_area {
             let (stitle, scontent) = match app.split_idx.and_then(|i| app.notes.get(i)) {
@@ -272,6 +273,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
                     .scroll((app.split_scroll, 0)),
                 sarea,
             );
+           if app.focus == Focus::Preview { app.render_preview_clicks(sarea, &scontent, 1); }
         }
 
         if app.notes.is_empty() {

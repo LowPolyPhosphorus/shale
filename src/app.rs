@@ -2226,13 +2226,13 @@ impl App {
             .map(|(tx, ty, t)| (*tx, *ty, t.clone()))
         {
             self.open_tag(&tag);
-        } else if let Some((_, _, link)) = self.preview_click(x, y) {
+        } else if let Some((_, _, link, pane)) = self.preview_click(x, y) {
             if let Some(idx) = resolve_link(&self.notes, &link) {
-                self.history.push(self.selected_note_idx().unwrap_or(0));
-                self.forward.clear();
-                self.select_note(idx);
+                let pane = if self.split { pane } else { 0 };
+                if self.split { self.pane_focus = pane;}
+                self.pane_jump_to(pane, idx);
                 self.reset_link_selection();
-            } else {
+            } else if pane == 0 {
                 if let Some(cur) = self.selected_note_idx() {
                     self.history.push(cur);
                 }
@@ -2248,11 +2248,11 @@ impl App {
         }
     }
 
-    pub(crate) fn preview_click(&self, x: u16, y: u16) -> Option<(u16, u16, String)> {
+    pub(crate) fn preview_click(&self, x: u16, y: u16) -> Option<(u16, u16, String, usize)> {
         self.clickable_links
             .iter()
-            .find(|(lx, ly, _)| *lx == x && *ly == y)
-            .map(|(lx, ly, link)| (*lx, *ly, link.clone()))
+            .find(|(lx, ly, _, _)| *lx == x && *ly == y)
+            .map(|(lx, ly, link, pane)| (*lx, *ly, link.clone(), *pane))
     }
 
     pub(crate) fn backlinks(&self) -> Vec<&Note> {
@@ -2289,11 +2289,7 @@ impl App {
         String::new()
     }
 
-    pub(crate) fn render_preview_clicks(&mut self, area: Rect) {
-        self.clickable_links.clear();
-        self.clickable_tags.clear();
-        self.clickable_tasks.clear();
-        let content = self.selected_note().map(|n| n.content.clone()).unwrap_or_default(); 
+    pub(crate) fn render_preview_clicks(&mut self, area: Rect, content: &str, pane: usize) {
         {
             let mut y = area.y + 1;
             for (ln, line) in content.lines().enumerate() {
@@ -2302,7 +2298,7 @@ impl App {
                     return;
                 }
                 let trimmed = line.trim_start();
-                if parse_task(trimmed).is_some() {
+                if pane == 0 && parse_task(trimmed).is_some() {
                     let indent = line.len().saturating_sub(trimmed.len()) as u16;
                     self.clickable_tasks.push((area.x + 1 + indent, y, ln));
                 }
@@ -2316,7 +2312,7 @@ impl App {
                     if word.starts_with("[[") && word.ends_with("]]") {
                         let link_text = &word[2..word.len() - 2];
                         if self.note_exists(link_text) {
-                            self.clickable_links.push((x, y, link_text.to_string()));
+                            self.clickable_links.push((x, y, link_text.to_string(), pane));
                         }
                     } else if word.starts_with("#") && word.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
                         let tag_text = &word[1..];
