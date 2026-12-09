@@ -2310,7 +2310,8 @@ impl App {
                         break;
                     }
                     if word.starts_with("[[") && word.ends_with("]]") {
-                        let link_text = &word[2..word.len() - 2];
+                        let inner = &word[2..word.len() - 2];
+                        let link_text = inner.split('|').next().unwrap_or(inner).trim();
                         if self.note_exists(link_text) {
                             self.clickable_links.push((x, y, link_text.to_string(), pane));
                         }
