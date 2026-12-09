@@ -2576,6 +2576,25 @@ impl App {
                     }
                 } else if self.focus == Focus::Notes {
                     self.toggle_folder();
+                } else if self.focus == Focus::Preview {
+                    let pane = if self.split && self.pane_focus == 1 { 1 } else { 0 };
+                    let ln = if pane == 1 { self.split_cursor } else { self.cursor_row };
+                    let content = self
+                        .pane_note(pane)
+                        .and_then(|i| self.notes.get(i))
+                        .map(|n| n.content.clone())
+                        .unwrap_or_default();
+                    let target = content.lines().nth(ln).and_then(|l| parse_links(l).first().cloned());
+                    if let Some(target) = target {
+                        if let Some(idx) = resolve_link(&self.notes, &target) {
+                            self.pane_jump_to(pane, idx);
+                            self.reset_link_selection();
+                        } else {
+                            self.status = format!("Missing: {target}");
+                        }
+                    } else {
+                        self.status = "No wiki link on this line".to_string();
+                    }
                 }
             }
             KeyCode::PageDown => self.scroll_preview(10),
