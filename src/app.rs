@@ -2584,13 +2584,20 @@ impl App {
                         .and_then(|i| self.notes.get(i))
                         .map(|n| n.content.clone())
                         .unwrap_or_default();
-                    let target = content.lines().nth(ln).and_then(|l| parse_links(l).first().cloned());
+                    let target = content.lines().nth(ln).and_then(|l| {
+                        let start = l.find("[[")? + 2;
+                        let end = l[start..].find("]]")? + start;
+                        Some(l[start..end].split('|').next().unwrap_or("").trim().to_string())
+                    });
                     if let Some(target) = target {
                         if let Some(idx) = resolve_link(&self.notes, &target) {
                             self.pane_jump_to(pane, idx);
                             self.reset_link_selection();
                         } else {
-                            self.status = format!("Missing: {target}");
+                            self.prompt_text = target.split('#').next().unwrap_or(&target).trim().to_string();
+                            self.prompt_rename = false;
+                            self.prompt_move = false;
+                            self.prompt_open = true;
                         }
                     } else {
                         self.status = "No wiki link on this line".to_string();
