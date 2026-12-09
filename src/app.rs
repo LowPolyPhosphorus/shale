@@ -2304,10 +2304,11 @@ impl App {
 
     pub(crate) fn render_preview_clicks(&mut self, area: Rect, content: &str, pane: usize) {
         {
-            let mut y = area.y + 1;
+            let scroll = if pane == 1 { self.split_scroll } else { self.preview_scroll } as usize;
             for (ln, line) in content.lines().enumerate() {
-                y += 1;
-                if y > area.y + area.height {
+                if ln < scroll { continue; }
+                let y = area.y + 1 + (ln - scroll) as u16;
+                if y > area.y + area.height.saturating_sub(1) {
                     return;
                 }
                 let trimmed = line.trim_start();
