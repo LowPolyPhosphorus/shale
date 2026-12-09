@@ -1,0 +1,573 @@
+use crate::*;
+
+pub(crate) fn row_in(area: Rect, x: u16, y: u16) -> Option<usize> {
+    if x > area.x
+        && x < area.x + area.width.saturating_sub(1)
+        && y > area.y 
+        && y < area.y + area.height.saturating_sub(1)
+    {
+        Some((y - area.y - 1) as usize)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn fuzzy(query: &str, name: &str) -> bool {
+    let lower = name.to_lowercase();
+    let mut chars = lower.chars();
+    query
+        .to_lowercase()
+        .chars()
+        .all(|qc| chars.any(|c| c == qc))
+}
+
+pub(crate) fn find_close(chars: &[char], from: usize, marker: &[char]) -> Option<usize> {
+    let n = marker.len();
+    if chars.len() < n {
+        return None;
+    }
+    (from..=chars.len() - n).find(|&j| chars[j..j + n] == *marker)
+}
+
+pub(crate) fn push_buf(spans: &mut Vec<Span<'static>>, buf: &mut String, base: Style) {
+    if !buf.is_empty() {
+        spans.push(Span::styled(std::mem::take(buf), base));
+    }
+}
+
+pub(crate) fn inline_spans(text: &str, base: Style, notes: &[Note]) -> Vec<Span<'static>> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut buf = String::new();
+    let mut i = 0;
+
+    while i < chars.len() {
+        let c = chars[i];
+
+        // [[wikilink]]
+        if c == '[' && chars.get(i + 1) == Some(&'[') {
+            if let Some(end) = find_close(&chars, i + 2, &[']', ']']) {
+                push_buf(&mut spans, &mut buf, base);
+                let s: String = chars[i..end + 2].iter().collect();
+                let inner = &s[2..s.len().saturating_sub(2)];
+                let target = inner.split('|').next().unwrap_or(inner)
+                    .split('#').next().unwrap_or(inner)
+                    .trim();
+                let link_style = if resolve_link(notes, target).is_some() {
+                    base.fg(Color::Yellow)
+                } else {
+                    base.fg(Color::Red)
+                };
+                spans.push(Span::styled(s, link_style));
+                i = end + 2;
+                continue;
+            }
+        }
+
+        // **bold**
+        if c == '*' && chars.get(i + 1) == Some(&'*') {
+            if let Some(end) = find_close(&chars, i + 2, &['*', '*']) {
+                if end > i + 2 {
+                    push_buf(&mut spans, &mut buf, base);
+                    let s: String = chars[i + 2..end].iter().collect();
+                    spans.push(Span::styled(s, base.add_modifier(Modifier::BOLD)));
+                    i = end + 2;
+                    continue;
+                }
+            }
+        }
+
+        // *italic*
+        if c == '*'
+            && chars
+                .get(i + 1)
+                .map_or(false, |n| !n.is_whitespace() && *n != '*')
+        {
+            if let Some(end) = find_close(&chars, i + 1, &['*']) {
+                push_buf(&mut spans, &mut buf, base);
+                let s: String = chars[i + 1..end].iter().collect();
+                spans.push(Span::styled(s, base.add_modifier(Modifier::ITALIC)));
+                i = end + 1;
+                continue;
+            }
+        }
+
+        // `inline code`
+        if c == '`' {
+            if let Some(end) = find_close(&chars, i + 1, &['`']) {
+                push_buf(&mut spans, &mut buf, base);
+                let s: String = chars[i + 1..end].iter().collect();
+                spans.push(Span::styled(s, base.fg(Color::Green)));
+                i = end + 1;
+                continue;
+            }
+        }
+
+        buf.push(c);
+        i += 1;
+    }
+    push_buf(&mut spans, &mut buf, base);
+    spans
+}
+
+pub(crate) fn expand_embeds(content: &str, notes: &[Note], depth: u8) -> String {
+    if depth > 3 {
+        return content.to_string();
+    }
+    let re = Regex::new(r"!\[\[([^\]]+)\]\]").unwrap();
+    re.replace_all(content, |caps: &regex::Captures| {
+        let raw = caps[1].trim();
+        let (target, heading) = raw.split_once('#').unwrap_or((raw, ""));
+        let Some(idx) = resolve_link(notes, target) else {
+            return format!("Missing embed: [[{raw}]]");
+        };
+        let text = notes[idx].content.as_str();
+        if heading.is_empty() {
+            return expand_embeds(text, notes, depth + 1);
+        }
+        let wanted = heading.trim();
+        if let Some(block) = wanted.strip_prefix('^') {
+            let needle = format!(" ^{}", block.to_lowercase());
+            let found = text.lines().find(|l| l.to_lowercase().ends_with(&needle));
+            return match found {
+                Some(line) => {
+                    let cleaned = Regex::new(r"\s+\^[A-Za-z0-9-]+\s*$")
+                        .unwrap()
+                        .replace(line, "")
+                        .into_owned();
+                    expand_embeds(&cleaned, notes, depth + 1)
+                }
+                None => format!("Block not found: [[{raw}]]"),
+            };
+        }
+        let wanted = wanted.to_lowercase();
+        let lines: Vec<&str> = text.lines().collect();
+        let Some(start) = heading_line(text, &wanted) else {
+            return format!("Heading not found: [[{raw}]]");
+        };
+        let level = lines[start].chars().take_while(|&c| c == '#').count();
+        let mut out = vec![lines[start].to_string()];
+        for line in lines.iter().skip(start + 1) {
+            let t = line.trim_start();
+            let l = t.chars().take_while(|&c| c == '#').count();
+            if (1..=6).contains(&l) && l <= level && t.chars().nth(l) == Some(' ') {
+                break;
+            }
+            out.push((*line).to_string());
+        }
+        expand_embeds(&out.join("\n"), notes, depth + 1)
+    })
+    .into_owned()
+}
+
+pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Vec<Line<'static>> {
+    let dim = Style::new().fg(Color::DarkGray);
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    let mut in_code = false;
+    let mut in_front = false;
+
+    for (i, raw) in content.lines().enumerate() {
+        // YAML frontmatter at the top of the file
+        if i == 0 && raw.trim() == "---" {
+            in_front = true;
+            lines.push(Line::styled(raw.to_string(), dim));
+            continue;
+        }
+        if in_front {
+            lines.push(Line::styled(raw.to_string(), dim));
+            if raw.trim() == "---" {
+                in_front = false;
+            }
+            continue;
+        }
+
+        // Fenced code blocks
+        if raw.trim_start().starts_with("```") {
+            in_code = !in_code;
+            lines.push(Line::styled(raw.to_string(), dim));
+            continue;
+        }
+        if in_code {
+            lines.push(Line::styled(raw.to_string(), Style::new().fg(Color::Green)));
+            continue;
+        }
+
+        let trimmed = raw.trim_start();
+        let indent = &raw[..raw.len() - trimmed.len()];
+
+        // Horizontal rule (***, ---, ___)
+        let t = trimmed.trim();
+        if t.len() >= 3
+            && (t.chars().all(|c| c == '*')
+                || t.chars().all(|c| c == '-')
+                || t.chars().all(|c| c == '_'))
+        {
+            lines.push(Line::styled("─".repeat(width), dim));
+            continue;
+        }
+
+        // Headings
+        let level = trimmed.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&level) && trimmed.chars().nth(level) == Some(' ') {
+            let text = trimmed[level + 1..].trim().to_string();
+            match level {
+                1 => {
+                    let style = Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD);
+                    lines.push(Line::styled(text.to_uppercase(), style));
+                    lines.push(Line::styled("═".repeat(width), Style::new().fg(Color::Cyan)));
+                }
+                2 => {
+                    let style = Style::new().fg(Color::Blue).add_modifier(Modifier::BOLD);
+                    let underline = "─".repeat(text.chars().count());
+                    lines.push(Line::styled(text, style));
+                    lines.push(Line::styled(underline, Style::new().fg(Color::Blue)));
+                }
+                3 => {
+                    let style = Style::new().fg(Color::Magenta).add_modifier(Modifier::BOLD);
+                    lines.push(Line::styled(format!("▌ {text}"), style));
+                }
+                _ => {
+                    let style = Style::new().fg(Color::Magenta).add_modifier(Modifier::ITALIC);
+                    lines.push(Line::styled(text, style));
+                }
+            }
+            continue;
+        }
+
+        if trimmed.starts_with('>') {
+            let mut depth = 0;
+            let mut rest = trimmed;
+            while let Some(r) = rest.strip_prefix('>') {
+                depth += 1;
+                rest = r.trim_start();
+            }
+            if let Some(inner) = rest.strip_prefix("[!") {
+                if let Some(end) = inner.find(']') {
+                    let kind = inner[..end].trim().to_lowercase();
+                    let title = inner[end + 1..]
+                        .trim_start_matches('-')
+                        .trim_start_matches('+')
+                        .trim();
+                    let label = if title.is_empty() {
+                        kind.to_uppercase()
+                    } else {
+                        title.to_string()
+                    };
+                    let color = match kind.as_str() {
+                        "tip" | "success" | "done" => Color::Green,
+                        "warning" | "caution" | "attention" => Color::Yellow,
+                        "danger" | "error" | "bug" | "failure" => Color::Red,
+                        "example" | "quote" | "abstract" | "summary" => Color::Magenta,
+                        "info" | "todo" => Color::Blue,
+                        _ => Color::Cyan,
+                    };
+                    let style = Style::new().fg(color).add_modifier(Modifier::BOLD);
+                    let mut spans = vec![Span::styled("| ".repeat(depth), Style::new().fg(color))];
+                    spans.push(Span::styled(format!("[!{}] {}", kind, label), style));
+                    lines.push(Line::from(spans));
+                    continue;
+                }
+            }
+            let qstyle = dim.add_modifier(Modifier::ITALIC);
+            let mut spans = vec![Span::styled("| ".repeat(depth), dim)];
+            spans.extend(inline_spans(rest, qstyle, notes));
+            lines.push(Line::from(spans));
+            continue;
+        }
+
+        // Tasks: - [ ] and - [x]
+        if let Some((done, text)) = parse_task(trimmed) {
+            let (mark, mark_style) = if done {
+                ("☑ ", Style::new().fg(Color::Green))
+            } else {
+                ("☐ ", Style::new().fg(Color::Yellow))
+            };
+            let body_style = if done {
+                dim.add_modifier(Modifier::CROSSED_OUT)
+            } else {
+                Style::new()
+            };
+            let mut spans = vec![Span::raw(indent.to_string()), Span::styled(mark, mark_style)];
+            spans.extend(inline_spans(text, body_style, notes));
+            lines.push(Line::from(spans));
+            continue;
+        }
+        
+        // Bullet lists (-, *, +), nested by indentation
+        if trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ ") {
+            let depth = indent.len() / 2;
+            let bullet = if depth % 2 == 0 { "•" } else { "◦" };
+            let mut spans = vec![Span::raw(format!("{indent}{bullet}"))];
+            spans.extend(inline_spans(&trimmed[2..], Style::new(), notes));
+            lines.push(Line::from(spans));
+            continue;
+        }
+
+        // Ordered lists (1. 2. 3.)
+        let digits = trimmed.chars().take_while(|c| c.is_ascii_digit()).count();
+        if digits > 0 && trimmed[digits..].starts_with(". ") {
+            let mut spans = vec![Span::styled(
+                format!("{indent}{}", &trimmed[..digits + 2]),
+                Style::new().fg(Color::Cyan),
+            )];
+            spans.extend(inline_spans(&trimmed[digits + 2..], Style::new(), notes));
+            lines.push(Line::from(spans));
+            continue;
+        }
+
+        // Normal text
+        lines.push(Line::from(inline_spans(raw, Style::new(), notes)));
+    }
+    lines
+}
+
+pub(crate) fn heading_line(content: &str, wanted: &str) -> Option<usize> {
+    let mut in_code = false;
+    let mut in_front = false;
+    for (ln, raw) in content.lines().enumerate() {
+        if ln == 0 && raw.trim() == "---" {
+            in_front = true;
+            continue;
+        }
+        if in_front {
+            if raw.trim() == "---" {
+                in_front = false;
+            }
+            continue;
+        }
+        if raw.trim_start().starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
+        let trimmed = raw.trim_start();
+        let level = trimmed.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&level)
+            && trimmed.chars().nth(level) == Some(' ')
+            && trimmed[level + 1..].trim().to_lowercase() == wanted
+        {
+            return Some(ln);
+        }
+    }
+    None
+}
+
+pub(crate) fn resolve_link(notes: &[Note], target: &str) -> Option<usize> {
+    let t = target.split('#').next().unwrap_or(target)
+        .trim().trim_start_matches("./").replace('\\', "/").to_lowercase();
+    if let Some(i) = notes.iter().position(|n| n.rel.to_lowercase() == t) {
+        return Some(i);
+    }
+    if t.contains('/') {
+        return notes.iter().position(|n| n.rel.to_lowercase().ends_with(&format!("/{t}")));
+    }
+    if let Some(i) = notes.iter().position(|n| n.name.to_lowercase() == t) {
+        return Some(i);
+    }
+    notes
+        .iter()
+        .position(|n| parse_aliases(&n.content).iter().any(|a| *a == t))
+}
+
+pub(crate) fn parse_links(content: &str) -> Vec<String> {
+    let re = Regex::new(r"\[\[([^\]|]+)(?:[|][^\]]*)?\]\]").unwrap();
+    let links: Vec<String> = re
+        .captures_iter(content)
+        .map(|c| c[1].trim().to_lowercase())
+        .collect();
+    links
+}
+
+pub(crate) fn parse_aliases(content: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let rest = match content.strip_prefix("---") {
+        Some(r) => r,
+        None => return out,
+    };
+    let end = match rest.find("\n---") {
+        Some(e) => e,
+        None => return out,
+    };
+    let mut in_aliases = false;
+    for line in rest[..end].lines() {
+        let t = line.trim();
+        if let Some(raw) = t.strip_prefix("aliases:") {
+            in_aliases = true;
+            let items = raw.trim().trim_start_matches('[').trim_end_matches(']');
+            for x in items.split(',') {
+                let a = x.trim().trim_matches('\'');
+                let a = a.trim_matches('"');
+                if !a.is_empty() {
+                    out.push(a.to_lowercase());
+                }
+            }
+            continue;
+        }
+        if in_aliases {
+            if let Some(x) = t.strip_prefix("- ") {
+                let a = x.trim().trim_matches('\'');
+                let a = a.trim_matches('"');
+                if !a.is_empty() {
+                    out.push(a.to_lowercase());
+                }
+            } else if !t.is_empty() {
+                in_aliases = false;
+            }
+        }
+    }
+    out
+}
+
+pub(crate) fn parse_tags(content: &str) -> Vec<String> {
+    let re = Regex::new(r"(?m)(?:^|\s)#([A-Za-z][\w/-]*)").unwrap();
+    let mut tags: Vec<String> = re
+        .captures_iter(content)
+        .map(|c| c[1].to_lowercase())
+        .collect();
+    if let Some(rest) = content.strip_prefix("---") {
+        if let Some(end) = rest.find("\n---") {
+            let front = &rest[..end];
+            let mut in_tags = false;
+            for line in front.lines() {
+                let t = line.trim();
+                if let Some(raw) = t.strip_prefix("tags:") {
+                    in_tags = true;
+                    let items = raw.trim()
+                        .trim_start_matches('[')
+                        .trim_end_matches(']');
+                    for x in items.split(',') {
+                        let tag = x.trim()
+                            .trim_matches('\'') 
+                            .trim_matches('"')
+                            .trim_start_matches('#');
+                        if !tag.is_empty() {
+                            tags.push(tag.to_lowercase());
+                        }
+                    }
+                    continue;
+                }
+                if in_tags {
+                    if let Some(x) = t.strip_prefix("- ") {
+                        let tag = x.trim()
+                            .trim_matches('\'')
+                            .trim_matches('"')
+                            .trim_start_matches('#');
+                        if !tag.is_empty() {
+                            tags.push(tag.to_lowercase());
+                        }
+                    } else if !t.is_empty() {
+                        in_tags = false;
+                    }
+                }
+            }
+        }
+    }
+    tags.sort();
+    tags.dedup();
+    tags
+}
+
+pub(crate) fn graph_layout(visible: &[(usize, u8)], rx: f64, ry: f64, r1: f64) -> Vec<(f64, f64)> {
+    let n1 = visible.iter().filter(|(_, r)| *r == 1).count();
+    let n2 = visible.iter().filter(|(_, r)| *r == 2).count();
+    let (mut i1, mut i2) = (0usize, 0usize);
+    visible
+        .iter()
+        .map(|&(_, ring)| match ring {
+            0 => (0.0, 0.0),
+            1 => {
+                let a = std::f64::consts::TAU * i1 as f64 / n1 as f64
+                    - std::f64::consts::FRAC_PI_2;
+                i1 += 1;
+                (a.cos() * rx * r1, a.sin() * ry * r1)
+            }
+            _ => {
+                let a = std::f64::consts::TAU * i2 as f64 / n2 as f64
+                    - std::f64::consts::FRAC_PI_2;
+                i2 += 1;
+                (a.cos() * rx, a.sin() * ry)
+            }
+        })
+        .collect()
+}
+
+#[allow(dead_code)]
+pub(crate) fn ac_query(ta: &TextArea) -> Option<String> {
+    let(row, col) = ta.cursor();
+    let line = ta.lines().get(row)?;
+    let before: String = line.chars().take(col).collect();
+    let pos = before.rfind("[[")?;
+    let after = &before[pos + 2..];
+    if after.contains(|c| c == ']' || c == '|' || c == '#') {
+        return None;
+    }
+    Some(after.to_string())
+}
+
+pub(crate) fn parse_task(trimmed: &str) -> Option<(bool, &str)> {
+    for p in ["- ", "* ", "+ "] {
+        if let Some(rest) = trimmed.strip_prefix(p) {
+            if let Some(t) = rest.strip_prefix("[ ] ") {
+                return Some((false, t));
+            }
+            if let Some(t) = rest
+                .strip_prefix("[x] ")
+                .or_else(|| rest.strip_prefix("[X] "))
+            {
+                return Some((true, t));
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn link_original(content: &str, lower: &str) -> Option<String> {
+    let re = Regex::new(r"\[\[([^\]|]+)(?:[|][^\]]*)?\]\]").unwrap();
+    let found = re
+        .captures_iter(content)
+        .map(|c| c[1].trim().to_string())
+        .find(|s| s.to_lowercase() == lower);
+    found
+}
+
+pub(crate) fn vault_stamp(vault: &Path) -> (usize, u128) {
+    let mut count = 0usize;
+    let mut sum = 0u128;
+    for e in WalkDir::new(vault)
+            .into_iter()
+            .filter_entry(|e| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.'))
+            .filter_map(|e| e.ok())
+    {
+        if e.path().extension().map_or(false, |x| x == "md") {
+            count += 1;
+            if let Ok(m) = e.metadata() {
+                if let Ok(t) = m.modified() {
+                    if let Ok(d) = t.duration_since(std::time::UNIX_EPOCH) {
+                        sum = sum.wrapping_add(d.as_nanos());
+                    }
+                }
+            }
+        }
+    }
+    (count, sum)
+}
+
+pub(crate) fn known_vaults(current: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = vec![current.to_path_buf()];
+    if let Some(s) = read_config().get("vaults") {
+        for p in s.split(';') {
+            let p = p.trim();
+            if p.is_empty() {
+                continue;
+            }
+            let pb = PathBuf::from(p);
+            if pb.is_dir() && !v.contains(&pb) {
+                v.push(pb);
+            }
+        }
+    }
+    v
+}
+
