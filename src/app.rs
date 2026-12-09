@@ -277,7 +277,11 @@ impl App {
             .collect::<Vec<_>>()
             .join("\n");
         let scroll = render_markdown(&prefix, self.preview_width, &self.notes).len() as u16;
-        self.preview_scroll = scroll;
+        if self.split && self.pane_focus == 1 {
+            self.split_scroll = scroll;
+        } else {
+            self.preview_scroll = scroll;
+        }
     }
 
     pub(crate) fn scroll_preview(&mut self, delta: i32) {
@@ -2593,6 +2597,11 @@ impl App {
                         if let Some(idx) = resolve_link(&self.notes, &target) {
                             self.pane_jump_to(pane, idx);
                             self.reset_link_selection();
+                            if let Some((_, h)) = target.split_once('#') {
+                                if let Some(ln) = heading_line(&self.notes[idx].content, &h.trim().to_lowercase()) {
+                                    self.scroll_to_line(idx, ln)
+                                }
+                            }
                         } else {
                             self.prompt_text = target.split('#').next().unwrap_or(&target).trim().to_string();
                             self.prompt_rename = false;
