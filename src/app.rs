@@ -287,6 +287,19 @@ impl App {
         }
     }
 
+    pub(crate) fn wheel(&mut self, dir: i32) {
+        if self.editor.is_some() || self.any_popup() {
+            return;
+        }
+        if self.split && self.pane_focus == 1 {
+            self.split_scroll = (self.split_scroll as i32 + dir * 3).max(0) as u16;
+        } else if self.focus == Focus::Notes {
+            self.move_note_selection(dir);
+        } else {
+            self.scroll_preview(dir * 3);
+        }
+    }
+
     pub(crate) fn reload(&mut self) {
         let keep = self.selected_note().map(|n| n.path.clone());
         let fresh = App::new(&self.vault);

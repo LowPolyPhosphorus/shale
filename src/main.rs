@@ -235,8 +235,11 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
             match event::read()? {
                 Event::Key(key) => app.handle_key(key.code),
                 Event::Mouse(m) => {
-                    if m.kind == MouseEventKind::Down(MouseButton::Left) {
-                        app.handle_click(m.column, m.row);
+                    match m.kind {
+                        MouseEventKind::Down(MouseButton::Left) => app.handle_click(m.column, m.row),
+                        MouseEventKind::ScrollDown => app.wheel(1),
+                        MouseEventKind::ScrollUp => app.wheel(-1),
+                        _ => {}
                     }
                 }
                 _ => {}
