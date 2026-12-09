@@ -2249,6 +2249,11 @@ impl App {
                 if self.split { self.pane_focus = pane;}
                 self.pane_jump_to(pane, idx);
                 self.reset_link_selection();
+                if let Some((_, h)) = link.split_once('#') {
+                    if let Some(ln) = heading_line(&self.notes[idx].content, &&h.trim().to_lowercase()) {
+                        self.scroll_to_line(idx, ln);
+                    }
+                }
             } else if pane == 0 {
                 if let Some(cur) = self.selected_note_idx() {
                     self.history.push(cur);
