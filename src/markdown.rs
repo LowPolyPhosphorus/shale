@@ -354,6 +354,28 @@ pub(crate) fn heading_line(content: &str, wanted: &str) -> Option<usize> {
     None
 }
 
+pub(crate) fn block_line(content: &str, wanted: &str) -> Option<usize> {
+    let needle = wanted.trim().trim_start_matches('^').to_lowercase();
+    if needle.is_empty() {
+        return None;
+    }
+    for (ln, raw) in content.lines().enumerate() {
+        let trimmed = raw.trim_end();
+        if let Some(pos) = trimmed.rfind(" ^") {
+            let id = trimmed[pos + 2..].trim().trim_start_matches('^');
+            if id.to_lowercase() == needle {
+                return Some(ln);
+            }
+        } else if let Some(id) = trimmed.strip_prefix('^') {
+            let id = id.trim();
+            if !id.is_empty() && id.to_lowercase() == needle {
+                return Some(ln);
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn resolve_link(notes: &[Note], target: &str) -> Option<usize> {
     let t = target.split('#').next().unwrap_or(target)
         .trim().trim_start_matches("./").replace('\\', "/").to_lowercase();

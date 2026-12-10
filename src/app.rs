@@ -2159,8 +2159,13 @@ impl App {
             let p = if self.split { self.pane_focus } else { 0 };
             self.pane_jump_to(p, idx);
             if let Some((_, h)) = target.split_once('#') {
-                let wanted = h.trim().to_lowercase();
-                if let Some(ln) = heading_line(&self.notes[idx].content, &wanted) {
+                let h = h.trim();
+                let ln = if h.starts_with('^') {
+                    block_line(&self.notes[idx].content, h)
+                } else {
+                    heading_line(&self.notes[idx].content, &h.to_lowercase())
+                };
+                if let Some(ln) = ln {
                     self.scroll_to_line(idx, ln);
                 }
             }
@@ -2249,7 +2254,13 @@ impl App {
                 self.pane_jump_to(pane, idx);
                 self.reset_link_selection();
                 if let Some((_, h)) = link.split_once('#') {
-                    if let Some(ln) = heading_line(&self.notes[idx].content, &&h.trim().to_lowercase()) {
+                    let h = h.trim();
+                    let ln = if h.starts_with('^') {
+                        block_line(&self.notes[idx].content, h)
+                    } else {
+                        heading_line(&self.notes[idx].content, &h.to_lowercase())
+                    };
+                    if let Some(ln) = ln {
                         self.scroll_to_line(idx, ln);
                     }
                 }
@@ -2590,7 +2601,13 @@ impl App {
                             self.pane_jump_to(pane, idx);
                             self.reset_link_selection();
                             if let Some((_, h)) = target.split_once('#') {
-                                if let Some(ln) = heading_line(&self.notes[idx].content, &h.trim().to_lowercase()) {
+                                let h = h.trim();
+                                let ln = if h.starts_with('^') {
+                                    block_line(&self.notes[idx].content, h)
+                                } else {
+                                    heading_line(&self.notes[idx].content, &h.to_lowercase())
+                                };
+                                if let Some(ln) = ln {
                                     self.scroll_to_line(idx, ln)
                                 }
                             }
