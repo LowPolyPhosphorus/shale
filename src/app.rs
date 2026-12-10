@@ -2220,14 +2220,13 @@ impl App {
             }
         } else if let Some(row) = row_in(self.back_rect, x, y) {
             let idx = row + self.back_state.offset();
-            let target = self.backlinks().get(idx).map(|n| n.path.clone());
-            if let Some(path) = target {
+            let target = self.backlinks().get(idx).cloned();
+            if let Some((note_idx, ln, _)) = target {
                 self.focus = Focus::Backlinks;
                 self.back_state.select(Some(idx));
-                if let Some(note_idx) = self.notes.iter().position(|n| n.path == path) {
-                    let p = if self.split { self.pane_focus } else { 0 };
-                    self.pane_jump_to(p, note_idx);
-                }
+                let p = if self.split { self.pane_focus } else { 0 };
+                self.pane_jump_to(p, note_idx);
+                self.scroll_to_line(note_idx, ln);
             }
         } else if let Some(ln) = self
             .clickable_tasks
@@ -2277,38 +2276,27 @@ impl App {
             .map(|(lx, ly, link, pane)| (*lx, *ly, link.clone(), *pane))
     }
 
-    pub(crate) fn backlinks(&self) -> Vec<&Note> {
-        let Some(sel) = self.selected_note_idx()else {
+    pub(crate) fn backlinks(&self) -> Vec<(usize, usize, String)> {
+        let Some(sel) = self.selected_note_idx() else {
             return Vec::new();
         };
-        self.notes
-            .iter()
-            .enumerate()
-            .filter(|(i, n)| {
-                *i != sel && n.links.iter().any(|l| resolve_link(&self.notes, l) == Some(sel))
-            })
-            .map(|(_, n)| n)
-            .collect()
-    }
-
-    pub(crate) fn backlink_snippet(&self, note: &Note) -> String {
-        let Some(sel) = self.selected_note_idx() else {
-            return String::new();
-        };
-        for line in note.content.lines() {
-            let linked = parse_links(line)
-                .iter()
-                .any(|l| resolve_link(&self.notes, l) == Some(sel));
-            if linked {
-                let clean: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
-                let mut snippet: String = clean.chars().take(80).collect();
-                if clean.chars().count() > 80 {
-                    snippet.push('_');
+        let mut out = Vec::new();
+        for (i, n) in self.notes.iter().enumerate() {
+            if i == sel { continue; }
+            for (ln, line) in n.content.lines().enumerate() {
+                let linked = parse_links(line).iter().any(|l| resolve_link(&self.notes, l) == Some(sel));
+                if linked {
+                    let clean: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let mut snippet: String = clean.chars().take(80).collect();
+                    if clean.chars().count() > 80 {
+                        snippet.push_str("...");
+                    }
+                    out.push((i, ln, snippet));
+                    break;
                 }
-                return snippet;
             }
         }
-        String::new()
+        out
     }
 
     pub(crate) fn render_preview_clicks(&mut self, area: Rect, content: &str, pane: usize) {
@@ -2576,12 +2564,11 @@ impl App {
                     let target = self
                         .back_state
                         .selected()
-                        .and_then(|i| self.backlinks().get(i).map(|n| n.path.clone()));
-                    if let Some(path) = target {
-                        if let Some(note_idx) = self.notes.iter().position(|n| n.path == path) {
-                            let p = if self.split { self.pane_focus } else { 0 };
-                            self.pane_jump_to(p, note_idx);
-                        }
+                        .and_then(|i| self.backlinks().get(i).cloned());
+                    if let Some((note_idx, ln, _)) = target {
+                        let p = if self.split { self.pane_focus } else { 0 };
+                        self.pane_jump_to(p, note_idx);
+                        self.scroll_to_line(note_idx, ln);
                     }
                 } else if self.focus == Focus::Notes {
                     self.toggle_folder();

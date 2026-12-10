@@ -336,15 +336,15 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
     let backs: Vec<ListItem> = app
         .backlinks()
         .iter()
-        .map(|n| {
-            let snippet = app.backlink_snippet(n);
+        .map(|(ni, ln, snippet)| {
+            let rel = app.notes.get(*ni).map(|n| n.rel.as_str()).unwrap_or("?");
             let mut label = if snippet.is_empty() {
-                n.rel.clone()
+                format!("{rel}:{ln}")
             } else {
-                format!("{}  ·  {}", n.rel, snippet)
+                format!("{rel}:{ln} {snippet}")
             };
             if label.chars().count() > max {
-                label = label.chars().take(max.saturating_sub(1)).collect::<String>() + "_";
+                label = label.chars().take(max.saturating_sub(1)).collect::<String>() + "...";
             }
             ListItem::new(label)
         })
