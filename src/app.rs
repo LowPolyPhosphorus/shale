@@ -1279,8 +1279,8 @@ impl App {
     }
 
     pub(crate) fn copy_wiki_link(&mut self) {
-        let Some(name) = self.selected_note().map(|n| n.name.clone()) else { return };
-        let text = format!("[[{}]]", name);
+        let Some(rel) = self.selected_note().map(|n| n.name.clone()) else { return };
+        let text = format!("[[{}]]", rel);
         let ok = Command::new("cmd")
             .args(["/C", "clip"])
             .stdin(Stdio::piped())
