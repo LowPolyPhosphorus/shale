@@ -2191,6 +2191,7 @@ impl App {
         let (row, col) = ta.cursor();
         let Some(line) = ta.lines().get(row) else { return };
         let chars: Vec<char> = line.chars().collect();
+        if chars.is_empty() { return; }
         let c = col.min(chars.len().saturating_sub(1));
         let left = chars[..=c].iter().collect::<String>().rfind("[[");
         let right_rel = chars[c..].iter().collect::<String>().find("]]");
@@ -2203,29 +2204,15 @@ impl App {
             return;
         };
         let r_abs = c + r + 2;
-        if r_abs <= l + 2 || l + 2 > chars.len() { return }
+        if r_abs <= l + 2 || l + 2 > chars.len() { return; }
         let inner: String = chars[l + 2..r_abs - 2].iter().collect();
         let target = inner.split('|').next().unwrap_or(&inner).trim().to_string();
         if target.is_empty() { return; }
-        if let Some(idx) = resolve_link(&self.notes, &target) {
-            if self.editor_dirty { self.save_editor(); }
-            self.editor = None;
-            self.jump_to(idx);
-        } else {
-            if self.editor_dirty { self.save_editor(); }
-            self.editor = None;
-            if let Some(cur) = self.selected_note_idx() {
-                self.history.push(cur);
-            }
-            self.forward.clear();
-            let clean = target.split('#').next().unwrap_or(&target)
-                .trim().trim_start_matches("./").replace('\\', "/");
-            let (dir, name) = match clean.rsplit_once('/') {
-                Some((parent, leaf)) => (self.vault.join(parent), leaf.to_string()),
-                None => (self.current_dir(), clean.clone()),
-            };
-            self.create_note_in(&dir, &name);
-        }
+
+        if self.editor_dirty { self.save_editor(); }
+        self.editor = None;
+        let pane = if self.split { self.pane_focus } else { 0 };
+        self.open_link_target(pane, &target);
     }
 
     #[allow(dead_code)]
