@@ -424,6 +424,52 @@ impl App {
         }
     }
 
+    pub(crate) fn open_link_target(&mut self, pane: usize, target: &str) {
+        if let Some(idx) = resolve_link(&self.notes, target) {
+            self.pane_jump_to(pane, idx);
+            self.reset_link_selection();
+            if let Some((_, h)) = target.split_once('#') {
+                let h = h.trim();
+                let ln = if h.starts_with('^') {
+                    block_line(&self.notes[idx].content, h)
+                } else {
+                    heading_line(&self.notes[idx].content, &h.to_lowercase())
+                };
+                if let Some(ln) = ln {
+                    self.scroll_to_line(idx, ln);
+                }
+            }
+            return;
+        }
+        let clean = target
+            .split('#')
+            .next()
+            .unwrap_or(target)
+            .trim()
+            .trim_start_matches("./")
+            .replace('\\', "/");
+        if clean.is_empty() {
+            return;
+        }
+        let base = self
+            .pane_note(pane)
+            .and_then(|i| self.notes.get(i))
+            .and_then(|n| n.path.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| self.current_dir());
+        let (dir, name) = match clean.rsplit_once('/') {
+            Some((parent, leaf)) => (self.vault.join(parent), leaf.to_string()),
+            None => (base, clean.clone()),
+        };
+        if let Some(cur) = self.pane_note(pane) {
+            if pane == 1 { self.split_history.push(cur); } else { self.history.push(cur); }
+        }
+        if pane == 1 { self.split_forward.clear(); } else { self.forward.clear(); }
+        self.create_note_in(&dir, &name);
+        if let Some(idx) = resolve_link(&self.notes, &clean) {
+            self.pane_open_tab(pane, idx);
+        }
+    }
+
     pub(crate) fn open_daily(&mut self) {
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         let vault = self.vault.clone();
@@ -2161,35 +2207,10 @@ impl App {
     pub(crate) fn follow_link(&mut self) {
         let Some(note) = self.selected_note() else { return };
         let Some(i) = self.link_state.selected() else { return };
-        let Some(target) = note.links.get(i).cloned() else { return };
+        let Some(target) = note.links.get(i).clone() else { return };
         let original = link_original(&note.content, &target).unwrap_or_else(|| target.clone());
-        if let Some(idx) = resolve_link(&self.notes, &target) {
-            let p = if self.split { self.pane_focus } else { 0 };
-            self.pane_jump_to(p, idx);
-            if let Some((_, h)) = target.split_once('#') {
-                let h = h.trim();
-                let ln = if h.starts_with('^') {
-                    block_line(&self.notes[idx].content, h)
-                } else {
-                    heading_line(&self.notes[idx].content, &h.to_lowercase())
-                };
-                if let Some(ln) = ln {
-                    self.scroll_to_line(idx, ln);
-                }
-            }
-            return;
-        }
-        if let Some(cur) = self.selected_note_idx(){
-            self.history.push(cur);
-        }
-        self.forward.clear();
-        let clean = original.split('#').next().unwrap_or(&original)
-            .trim().trim_start_matches("./").replace('\\', "/");
-        let (dir, name) = match clean.rsplit_once('/') {
-            Some((parent, leaf)) => (self.vault.join(parent), leaf.to_string()),
-            None => (self.current_dir(), clean.clone()),
-        };
-        self.create_note_in(&dir, &name);
+        let pane = if self.split { self.pane_focus } else { 0 };
+        self.open_link_target(pane, &original);
     }
 
     pub(crate) fn go_back(&mut self) {
@@ -2256,35 +2277,11 @@ impl App {
         {
             self.open_tag(&tag);
         } else if let Some((_, _, link, pane)) = self.preview_click(x, y) {
-            if let Some(idx) = resolve_link(&self.notes, &link) {
-                let pane = if self.split { pane } else { 0 };
-                if self.split { self.pane_focus = pane;}
-                self.pane_jump_to(pane, idx);
-                self.reset_link_selection();
-                if let Some((_, h)) = link.split_once('#') {
-                    let h = h.trim();
-                    let ln = if h.starts_with('^') {
-                        block_line(&self.notes[idx].content, h)
-                    } else {
-                        heading_line(&self.notes[idx].content, &h.to_lowercase())
-                    };
-                    if let Some(ln) = ln {
-                        self.scroll_to_line(idx, ln);
-                    }
-                }
-            } else if pane == 0 {
-                if let Some(cur) = self.selected_note_idx() {
-                    self.history.push(cur);
-                }
-                self.forward.clear();
-                let clean = link.split('#').next().unwrap_or(&link)
-                    .trim().trim_start_matches("./").replace('\\', "/");
-                let (dir, name) = match clean.rsplit_once('/') {
-                    Some((parent, leaf)) => (self.vault.join(parent), leaf.to_string()),
-                    None => (self.current_dir(), clean.clone()),
-                };
-                self.create_note_in(&dir, &name);
-            }
+            let pane = if self.split { pane } else { 0 };
+            if self.split { self.pane_focus = pane; }
+            self.open_link_target(pane, &link);
+        } else if false {
+
         }
     }
 
@@ -2605,26 +2602,7 @@ impl App {
                         Some(l[start..end].split('|').next().unwrap_or("").trim().to_string())
                     });
                     if let Some(target) = target {
-                        if let Some(idx) = resolve_link(&self.notes, &target) {
-                            self.pane_jump_to(pane, idx);
-                            self.reset_link_selection();
-                            if let Some((_, h)) = target.split_once('#') {
-                                let h = h.trim();
-                                let ln = if h.starts_with('^') {
-                                    block_line(&self.notes[idx].content, h)
-                                } else {
-                                    heading_line(&self.notes[idx].content, &h.to_lowercase())
-                                };
-                                if let Some(ln) = ln {
-                                    self.scroll_to_line(idx, ln)
-                                }
-                            }
-                        } else {
-                            self.prompt_text = target.split('#').next().unwrap_or(&target).trim().to_string();
-                            self.prompt_rename = false;
-                            self.prompt_move = false;
-                            self.prompt_open = true;
-                        }
+                        self.open_link_target(pane, &target);
                     } else {
                         self.status = "No wiki link on this line".to_string();
                     }
