@@ -1345,14 +1345,14 @@ impl App {
         }
         match fs::rename(&src, &dest) {
             Ok(_) => {
-                let updated = self.update_links_for_move(&old_rel, &new_rel, &src);
+                let updated = self.update_links_for_move(&old_rel, &new_rel, &name, &src);
                 self.refresh_after_edit();
                 if let Some(i) = self.notes.iter().position(|n| n.path == dest) {
                     self.select_note(i);
                     self.reset_link_selection();
                 }
                 self.status = if updated > 0 {
-                    format!("Moved '{name}' (updated links in {updated} notes)")
+                    format!("Moved '{name}' (updated {updated} links)")
                 } else {
                     format!("Moved '{name}'")
                 }
@@ -1361,24 +1361,26 @@ impl App {
         }
     }
 
-    pub(crate) fn update_links_for_move(&self, old_rel: &str, new_rel: &str, moved_src: &Path) -> usize {
-        let pattern = format!(r"\[\[\s*{}\s*([|#]|\]\])", regex::escape(old_rel));
-        let re = regex::RegexBuilder::new(&pattern)
-            .case_insensitive(true)
-            .build()
-            .unwrap();
+    pub(crate) fn update_links_for_move(&self, old_rel: &str, new_rel: &str, moved_name: &str, moved_src: &Path) -> usize {
+        let old_rel_lc = old_rel.to_lowercase();
+        let old_name_lc = moved_name.to_lowercase();
         let mut updated = 0;
-        for n in &self.notes {
+        for n in  &self.notes {
             if n.path == *moved_src {
                 continue;
             }
-            let new_text = re
-                .replace_all(&n.content, |caps: &regex::Captures| {
-                    format!("[[{}{}", new_rel, &caps[1])
-                })
-                .into_owned();
-            if new_text != n.content && fs::write(&n.path, &new_text).is_ok() {
-                updated += 1;
+            let (new_text, nchanged) = rewrite_wiki_links(&n.content, |norm| {
+                if norm == old_rel_lc
+                    || norm.ends_with(&format!("/{old_rel_lc}"))
+                    || norm == old_name_lc
+                {
+                    Some(new_rel.to_string())
+                } else {
+                    None
+                }
+            });
+            if nchanged > 0 && fs::write(&n.path, &new_text).is_ok() {
+                updated += nchanged;
             }
         }
         updated
@@ -1402,17 +1404,18 @@ impl App {
             return;
         }
 
+        let old_rel = self.notes[idx].rel.clone();
+        let new_rel = new_path
+            .strip_prefix(&self.vault)
+            .unwrap_or(new_path.as_path())
+            .with_extension("")
+            .to_string_lossy()
+            .replace('\\', "/");
         let to_fix: Vec<PathBuf> = self
             .notes
             .iter()
             .filter(|n| n.links.iter().any(|l| resolve_link(&self.notes, l) == Some(idx)))
-            .map(|n| {
-                if n.path == old_path {
-                    new_path.clone()
-                } else {
-                    n.path.clone()
-                }
-            })
+            .map(|n| if n.path == old_path { new_path.clone() } else { n.path.clone() })
             .collect();
 
         if let Err(e) = fs::rename(&old_path, &new_path) {
@@ -1420,22 +1423,27 @@ impl App {
             return;
         }
 
-        let pattern = format!(r"\[\[(\s*[^\]|#]*/)?\s*{}\s*([|#]|\]\])", regex::escape(&old_name));
-        let re = regex::RegexBuilder::new(&pattern)
-            .case_insensitive(true)
-            .build()
-            .unwrap();
-        let mut updated = 0;
+        let old_name_lc = old_name.to_lowercase();
+        let old_rel_lc = old_rel.to_lowercase();
+        let mut updated_links = 0usize;
         for p in &to_fix {
             if let Ok(text) = fs::read_to_string(p) {
-                let new_text = re
-                    .replace_all(&text, |caps: &regex::Captures| {
-                        let prefix = caps.get(1).map_or("", |m| m.as_str());
-                        format!("[[{}{}{}", prefix, clean, &caps[2])
-                    })
-                    .into_owned();
-                if new_text != text && fs::write(p, &new_text).is_ok() {
-                    updated += 1;
+                let (new_text, nchanged) = rewrite_wiki_links(&text, |norm| {
+                    if norm == old_name_lc {
+                        Some(clean.clone())
+                    } else if norm == old_rel_lc {
+                        Some(new_rel.clone())
+                    } else if let Some(parent) = norm 
+                        .strip_suffix(&format!("/{}", old_name_lc))
+                        .map(str::to_string)
+                    {
+                        Some(format!("{}/{}", parent, clean))
+                    } else {
+                        None
+                    }
+                });
+                if nchanged > 0 && fs::write(p, &new_text).is_ok() {
+                    updated_links += nchanged;
                 }
             }
         }
@@ -1450,7 +1458,7 @@ impl App {
         self.select_note(i);
         self.reset_link_selection();
         }
-        self.status = format!("Renamed '{old_name}' to '{clean}' ({updated} notes updated)");
+        self.status = format!("Renamed '{old_name}' to '{clean}' ({updated_links} links updated)");
     }
 
     pub(crate) fn collect_tasks(&mut self) {

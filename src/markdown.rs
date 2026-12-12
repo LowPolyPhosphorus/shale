@@ -393,6 +393,43 @@ pub(crate) fn resolve_link(notes: &[Note], target: &str) -> Option<usize> {
         .position(|n| parse_aliases(&n.content).iter().any(|a| *a == t))
 }
 
+fn split_link_target(inner: &str) -> (&str, &str) {
+    match inner.find(['#', '|']) {
+        Some(i) => (&inner[..i], &inner[i..]),
+        None => (inner, ""),
+    }
+}
+
+pub(crate) fn normalize_link_target(target: &str) -> String {
+    target
+        .trim()
+        .trim_start_matches("./")
+        .replace('\\', "/")
+        .to_lowercase()
+}
+
+pub(crate) fn rewrite_wiki_links(
+    content: &str,
+    mut replace: impl FnMut(&str) -> Option<String>,
+) -> (String, usize) {
+    let re = Regex::new(r"\[\[([^\]]+)\]\]").unwrap();
+    let mut count = 0usize;
+    let out = re
+        .replace_all(content, |caps: &regex::Captures| {
+            let inner = &caps[1];
+            let (target, rest) = split_link_target(inner);
+            let norm = normalize_link_target(target);
+            if let Some(new_target) = replace(&norm) {
+                count += 1;
+                format!("[[{}{}]]", new_target, rest)
+            } else {
+                caps[0].to_string()
+            }
+        })
+        .into_owned();
+    (out, count)
+}
+
 pub(crate) fn parse_links(content: &str) -> Vec<String> {
     let re = Regex::new(r"\[\[([^\]|]+)(?:[|][^\]]*)?\]\]").unwrap();
     let links: Vec<String> = re
