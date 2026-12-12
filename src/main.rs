@@ -52,6 +52,14 @@ pub(crate) struct TaskItem {
     pub(crate) text: String,
 }
 
+#[derive(Clone)]
+pub(crate) enum SwitcherItem {
+    Note(usize),
+    Heading(usize, usize, String),
+    Tag(String),
+    Command(String, KeyCode),
+}
+
 pub(crate) struct Note {
     pub(crate) name: String,
     pub(crate) path: PathBuf,
@@ -99,7 +107,7 @@ pub(crate) struct App {
     pub(crate) vault: PathBuf,
     pub(crate) switcher_open: bool,
     pub(crate) query: String,
-    pub(crate) matches: Vec<usize>,
+    pub(crate) matches: Vec<SwitcherItem>,
     pub(crate) switcher_state: ListState,
     pub(crate) edit_requested: bool,
     pub(crate) prompt_open: bool,

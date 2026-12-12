@@ -366,14 +366,23 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
 
     if app.switcher_open {
         let area = frame.area();
-        let w = area.width * 6 / 10;
-        let h = area.height.saturating_sub(2).min(14);
+        let w = area.width * 7 / 10;
+        let h = area.height.saturating_sub(2).min(16);
         let popup = Rect::new(area.x + (area.width - w) / 2, area.y + 2, w, h);
         frame.render_widget(Clear, popup);
 
         let [input_area, results_area] =
             Layout::vertical([Constraint::Length(3), Constraint::Min(1)]).areas(popup);
         
+        let title = if app.query.starts_with('>') {
+            " Commands "
+        } else if app.query.starts_with('#') {
+            " Tags "
+        } else if app.query.starts_with('@') {
+            " Headings "
+        } else {
+            " Jump (notes | > commands | # tags | @ headings) "
+        };
         frame.render_widget(
             Paragraph::new(format!("{}_", app.query))
                 .block(Block::bordered().title(" Go to note ")),
@@ -383,7 +392,14 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         let items: Vec<ListItem> = app
             .matches
             .iter()
-            .map(|&i| ListItem::new(app.notes[i].rel.as_str()))
+            .map(|m| match m {
+                SwitcherItem::Note(i) => ListItem::new(app.notes[*i].rel.as_str()),
+                SwitcherItem::Heading(i, _, h) => {
+                    ListItem::new(format!("{}  # {}", app.notes[*i].rel, h))
+                }
+                SwitcherItem::Tag(t) => ListItem::new(format!("#{}", t)),
+                SwitcherItem::Command(label, _) => ListItem::new(format!(">{}", label)),
+            })
             .collect();
         let results = List::new(items)
             .block(Block::bordered())
@@ -619,7 +635,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  Ctrl+D/Ctrl+U   half-page down/up"),
             Line::from("  Ctrl+B/Ctrl+O   hide or show notes list / links panes"),
             Line::styled("Find", head),
-            Line::from("  Ctrl+P          quick switcher"),
+            Line::from("  Ctrl+P          jump (notes, > commands, # tags, @ headings)"),
             Line::from("  /               search (tag:/path:/file:), Tab = replace field, Enter = replace all"),
             Line::from("  t               browse tags"),
             Line::from("  g               graph view"),

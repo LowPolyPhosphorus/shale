@@ -2223,13 +2223,88 @@ impl App {
     }
 
     pub(crate) fn update_matches(&mut self) {
-        self.matches = self
-            .notes
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| fuzzy(&self.query, &n.name))
-            .map(|(i, _)| i)
-            .collect();
+        let q = self.query.trim().to_string();
+        let mut items: Vec<SwitcherItem> = Vec::new();
+        if let Some(rest) = q.strip_prefix('>') {
+            let q = rest.trim().to_string();
+            for (label, code) in Self::palette_actions() {
+                if q.is_empty() || fuzzy(&q, &label) {
+                    items.push(SwitcherItem::Command(label, code));
+                }
+            }
+        } else if let Some(rest) = q.strip_prefix('#') {
+            let q = rest.trim().to_lowercase();
+            let mut tags: Vec<String> = Vec::new();
+            for n in &self.notes {
+                for t in parse_tags(&n.content) {
+                    if !tags.contains(&t) {
+                        tags.push(t);
+                    }
+                }
+            }
+            tags.sort();
+            for t in tags {
+                if q.is_empty() || t.contains(&q) {
+                    items.push(SwitcherItem::Tag(t));
+                }
+            }
+        } else if let Some(rest) = q.strip_prefix('@') {
+            let q = rest.trim().to_lowercase();
+            'outer: for (i, n) in self.notes.iter().enumerate() {
+                let mut in_code = false;
+                let mut in_front = false;
+                for (ln, raw) in n.content.lines().enumerate() {
+                    if ln == 0 && raw.trim() == "---" {
+                        in_front = true;
+                        continue;
+                    }
+                    if in_front {
+                        if raw.trim() == "---" {
+                            in_front = false;
+                        }
+                        continue;
+                    }
+                    if raw.trim_start().starts_with("```") {
+                        in_code = !in_code;
+                        continue;
+                    }
+                    if in_code {
+                        continue;
+                    }
+                    let trimmed = raw.trim_start();
+                    let level = trimmed.chars().take_while(|&c| c == '#').count();
+                    if (1..=6).contains(&level) && trimmed.chars().nth(level) == Some(' ') {
+                        let text = trimmed[level + 1..].trim().to_string();
+                        if q.is_empty()
+                            || text.to_lowercase().contains(&q)
+                            || n.name.to_lowercase().contains(&q)
+                            || n.rel.to_lowercase().contains(&q)
+                        {
+                            items.push(SwitcherItem::Heading(i, ln, text));
+                            if items.len() >= 200 {
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            let ql = q.to_lowercase();
+            let mut m: Vec<usize> = self
+                .notes
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| q.is_empty() || fuzzy(&q, &n.rel) || fuzzy(&q, &n.name))
+                .map(|(i, _)| i)
+                .collect();
+            m.sort_by_key(|&i| {
+                let n = self.notes[i].rel.to_lowercase();
+                (!n.starts_with(&ql), n.len())
+            });
+            m.truncate(200);
+            items = m.into_iter().map(SwitcherItem::Note).collect();
+        }
+        self.matches = items;
         self.switcher_state
             .select(if self.matches.is_empty() { None } else { Some(0) });
     }
@@ -2237,26 +2312,41 @@ impl App {
     pub(crate) fn handle_switcher_key(&mut self, code: KeyCode) {
         match code {
             KeyCode::Esc => self.switcher_open = false,
+            KeyCode::Down => self.switcher_state.select_next(),
+            KeyCode::Up => self.switcher_state.select_previous(),
             KeyCode::Enter => {
-                if self.replace_focus {
-                    self.replace_all();
-                    return;
-                }
                 let picked = self
                     .switcher_state
                     .selected()
-                    .and_then(|i| self.matches.get(i).copied());
-                if let Some(idx) = picked {
-                    if let Some(cur) = self.selected_note_idx(){
-                        self.history.push(cur);
-                    }
-                    self.forward.clear();
-                    self.jump_to(idx);
-                }
+                    .and_then(|i| self.matches.get(i).cloned());
                 self.switcher_open = false;
+                let Some(item) = picked else {
+                    return;
+                };
+                match item {
+                    SwitcherItem::Note(idx) => {
+                        if let Some(cur) = self.selected_note_idx() {
+                            self.history.push(cur);
+                        }
+                        self.forward.clear();
+                        self.jump_to(idx);
+                    }
+                    SwitcherItem::Heading(idx, ln, _) => {
+                        if let Some(cur) = self.selected_note_idx() {
+                            self.history.push(cur);
+                        }
+                        self.forward.clear();
+                        self.jump_to(idx);
+                        self.scroll_to_line(idx, ln);
+                    }
+                    SwitcherItem::Tag(tag) => {
+                        self.open_tag(&tag);
+                    }
+                    SwitcherItem::Command(_, cmd) => {
+                        self.handle_key(cmd);
+                    }
+                }
             }
-            KeyCode::Down => self.switcher_state.select_next(),
-            KeyCode::Up => self.switcher_state.select_previous(),
             KeyCode::Backspace => {
                 self.query.pop();
                 self.update_matches();
