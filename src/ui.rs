@@ -169,9 +169,9 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         let title = if app.discard_warned {
             " Unsaved changes! Esc = discard, Ctrl+S = save".to_string()
         } else if app.editor_dirty {
-            format!(" Editing {name} [modified] - Ctrl+S save, Ctrl+Z undo, Ctrl+Y redo, Esc exit")
+            format!(" Editing {name} [modified] - Ctrl+S save, Ctrl+B block id, Ctrl+Z undo, Ctrl+Y redo, Esc exit")
         } else {
-            format!(" Editing {name} - Ctrl+S save, Ctrl+Z undo, Ctrl+Y redo, Esc exit")
+            format!(" Editing {name} - Ctrl+S save, Ctrl+B block id, Ctrl+Z undo, Ctrl+Y redo, Esc exit")
         };
         if let Some(ta) = app.editor.as_mut() {
             ta.set_block(

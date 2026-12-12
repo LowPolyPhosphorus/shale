@@ -574,6 +574,9 @@ impl App {
                     self.discard_warned = false;
                 }
             }
+            KeyCode::Char('b') if ctrl => {
+                self.insert_block_id();
+            }
             KeyCode::Esc => {
                 if self.editor_dirty && !self.discard_warned {
                     self.discard_warned = true;
@@ -672,6 +675,80 @@ impl App {
             self.discard_warned = false;
         }
         self.ac_open = false;
+    }
+
+    pub(crate) fn insert_block_id(&mut self) {
+        let Some(note_idx) = self.selected_note_idx() else { return; };
+        let rel = self.notes[note_idx].rel.clone();
+        let (line, existing_ids) = {
+            let Some(ta) = self.editor.as_ref() else { return; };
+            let (row, _) = ta.cursor();
+            let line = ta.lines().get(row).cloned().unwrap_or_default();
+            let existing = parse_block_ids(&ta.lines().join("\n"));
+            (line, existing)
+        };
+        let trimmed = line.trim_end();
+        if trimmed.is_empty() {
+            self.status = "Can't add block id to empty line".to_string();
+            return;
+        }
+        if let Some(pos) = trimmed.rfind(" ^") {
+            let id = trimmed[pos + 2..].trim().trim_start_matches('^').trim();
+            if !id.is_empty() {
+                self.status = format!("Block id exists: [[{}#^{}]]", rel, id);
+                return;
+            }
+        }
+        let base: String = trimmed
+            .trim_start_matches(|c: char| "#>-*` []()!.".contains(c))
+            .chars()
+            .filter(|c| c.is_alphanumeric() || c.is_whitespace() || *c == '-' || *c == '_')
+            .collect();
+        let mut slug: String = base
+            .to_lowercase()
+            .split_whitespace()
+            .take(4)
+            .collect::<Vec<_>>()
+            .join("-");
+        slug = slug.trim_matches('-').to_string();
+        if slug.is_empty() {
+            slug = "block".to_string();
+        }
+        let mut id = slug.clone();
+        let mut n = 2usize;
+        while existing_ids.iter().any(|x| x.eq_ignore_ascii_case(&id)) {
+            id = format!("{}-{}", slug, n);
+            n += 1;
+        }
+        if let Some(ta) = self.editor.as_mut() {
+            let (r, c) = ta.cursor();
+            let len = ta.lines().get(r).map(|l| l.chars().count()).unwrap_or(0);
+            for _ in c..len {
+                ta.move_cursor(CursorMove::Forward);
+            }
+            ta.insert_str(&format!(" ^{}", id));
+            self.editor_dirty = true;
+            self.discard_warned = false;
+        }
+        let link = format!("[[{}#^{}]]", rel, id);
+        let ok = Command::new("cmd")
+            .args(["/C", "clip"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                if let Some(mut stdin) = child.stdin.take() {
+                    use std::io::Write;
+                    let _ = stdin.write_all(link.as_bytes());
+                }
+                child.wait()
+            })
+            .map(|s| s.success())
+            .unwrap_or(false);
+        self.status = if ok {
+            format!("Inserted/copied {}", link)
+        } else {
+            format!("Inserted {}", link)
+        };
     }
 
     pub(crate) fn open_find(&mut self) {
