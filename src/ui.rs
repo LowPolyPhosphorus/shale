@@ -887,10 +887,10 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         let items: Vec<ListItem> = app
             .ac_matches
             .iter()
-            .map(|&i| ListItem::new(app.notes[i].name.as_str()))
+            .map(|s| ListItem::new(s.as_str()))
             .collect();
         let list = List::new(items)
-            .block(Block::bordered().title(" Link to... "))
+            .block(Block::bordered().title(" Link / Block... "))
             .highlight_style(Style::new().add_modifier(Modifier::REVERSED))
             .highlight_symbol("> ");
         frame.render_stateful_widget(list, popup, &mut app.ac_state);

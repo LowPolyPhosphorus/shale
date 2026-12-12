@@ -125,7 +125,7 @@ pub(crate) struct App {
     pub(crate) help_open: bool,
     pub(crate) ac_open: bool,
     pub(crate) ac_query: String,
-    pub(crate) ac_matches: Vec<usize>,
+    pub(crate) ac_matches: Vec<String>,
     pub(crate) ac_state: ListState,
     pub(crate) status: String,
     pub(crate) confirm_delete: bool,

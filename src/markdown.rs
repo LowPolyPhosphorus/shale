@@ -376,6 +376,27 @@ pub(crate) fn block_line(content: &str, wanted: &str) -> Option<usize> {
     None
 }
 
+pub(crate) fn parse_block_ids(content: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for raw in content.lines() {
+        let trimmed = raw.trim_end();
+        let id = if let Some(pos) = trimmed.rfind(" ^") {
+            Some(trimmed[pos + 2..].trim().trim_start_matches('^'))
+        } else {
+            trimmed.strip_prefix('^').map(str::trim)
+        };
+        if let Some(id) = id {
+            let id = id.trim();
+            if !id.is_empty() && !id.contains(char::is_whitespace) {
+                out.push(id.to_string());
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 pub(crate) fn resolve_link(notes: &[Note], target: &str) -> Option<usize> {
     let t = target.split('#').next().unwrap_or(target)
         .trim().trim_start_matches("./").replace('\\', "/").to_lowercase();

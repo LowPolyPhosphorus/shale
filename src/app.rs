@@ -602,23 +602,43 @@ impl App {
         let q = self.editor.as_ref().and_then(|ta| ac_query(ta));
         match q {
             Some(q) => {
-                let ql = q.to_lowercase();
-                let mut m: Vec<usize> = self
-                    .notes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, n)| fuzzy(&q, &n.rel) || fuzzy(&q, &n.name))
-                    .map(|(i, _)| i)
-                    .collect();
-                m.sort_by_key(|&i| {
-                    let n = self.notes[i].rel.to_lowercase();
-                    (!n.starts_with(&ql), n.len())
-                });
-                m.truncate(8);
-                self.ac_query = q;
-                self.ac_open = !m.is_empty();
-                self.ac_state.select(if m.is_empty() { None } else { Some(0) });
-                self.ac_matches = m;
+                let (matches, query) = if let Some((left, bq)) = q.split_once("#^") {
+                    let left_lc = left.trim().to_lowercase();
+                    let bq_lc = bq.trim().to_lowercase();
+                    let note = self.notes.iter().find(|n| {
+                        n.rel.to_lowercase() == left_lc || n.name.to_lowercase() == left_lc
+                    });
+                    let mut m: Vec<String> = note
+                        .map(|n| {
+                            parse_block_ids(&n.content)
+                                .into_iter()
+                                .filter(|id| bq_lc.is_empty() || id.to_lowercase().contains(&bq_lc))
+                                .map(|id| format!("{}#^{}", left, id))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    m.truncate(8);
+                    (m, q.clone())
+                } else {
+                    let ql = q.to_lowercase();
+                    let mut m: Vec<(usize, String)> = self
+                        .notes
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, n)| fuzzy(&q, &n.rel) || fuzzy(&q, &n.name))
+                        .map(|(i, n)| (i, n.rel.clone()))
+                        .collect();
+                    m.sort_by_key(|(i, _)| {
+                        let n = self.notes[*i].rel.to_lowercase();
+                        (!n.starts_with(&ql), n.len())
+                    });
+                    m.truncate(8);
+                    (m.into_iter().map(|(_, s)| s).collect(), q.clone())
+                };
+                self.ac_query = query;
+                self.ac_open = !matches.is_empty();
+                self.ac_state.select(if matches.is_empty() { None } else { Some(0) });
+                self.ac_matches = matches;
             }
             None => self.ac_open = false,
         }
@@ -629,12 +649,11 @@ impl App {
         let picked = self
             .ac_state
             .selected()
-            .and_then(|i| self.ac_matches.get(i).copied());
-        let Some(idx) = picked else {
+            .and_then(|i| self.ac_matches.get(i).cloned());
+        let Some(name) = picked else {
             self.ac_open = false;
             return;
         };
-        let name = self.notes[idx].rel.clone();
         let qlen = self.ac_query.chars().count();
         if let Some(ta) = self.editor.as_mut() {
             for _ in 0..qlen {
