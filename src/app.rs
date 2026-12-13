@@ -444,6 +444,7 @@ impl App {
             .trim()
             .trim_start_matches("./")
             .replace('\\', "/");
+        let clean = clean.trim_end_matches(".md").to_string();
         if clean.is_empty() {
             return;
         }
@@ -2523,7 +2524,7 @@ impl App {
                     if word.starts_with("[[") && word.ends_with("]]") {
                         let inner = &word[2..word.len() - 2];
                         let link_text = inner.split('|').next().unwrap_or(inner).trim();
-                        if self.note_exists(link_text) {
+                        if !link_text.is_empty() {
                             self.clickable_links.push((x, y, link_text.to_string(), pane));
                         }
                     } else if word.starts_with('[') && !word.starts_with("[[") {
@@ -2534,7 +2535,7 @@ impl App {
                                     .split('#').next().unwrap_or("")
                                     .trim()
                                     .trim_end_matches(".md");
-                                if !target.is_empty() && self.note_exists(target) {
+                                if !target.is_empty() && !target.starts_with("http") {
                                     self.clickable_links.push((x, y, target.to_string(), pane));
                                 }
                             }
