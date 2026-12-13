@@ -248,6 +248,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
                         MouseEventKind::Down(MouseButton::Left) => app.handle_click(m.column, m.row),
                         MouseEventKind::ScrollDown => app.wheel(1),
                         MouseEventKind::ScrollUp => app.wheel(-1),
+                        MouseEventKind::Down(MouseButton::Middle) => app.middle_click(m.column, m.row),
                         _ => {}
                     }
                 }
