@@ -670,7 +670,11 @@ impl App {
                         .notes
                         .iter()
                         .enumerate()
-                        .filter(|(_, n)| fuzzy(&q, &n.rel) || fuzzy(&q, &n.name))
+                        .filter(|(_, n)| {
+                            fuzzy(&q, &n.rel)
+                            || fuzzy(&q, &n.name)
+                            || parse_aliases(&n.content).iter().any(|a| fuzzy(&q, a))
+                        })
                         .map(|(i, n)| (i, n.rel.clone()))
                         .collect();
                     m.sort_by_key(|(i, _)| {
@@ -2351,7 +2355,11 @@ impl App {
                 .notes
                 .iter()
                 .enumerate()
-                .filter(|(_, n)| q.is_empty() || fuzzy(&q, &n.rel) || fuzzy(&q, &n.name))
+                .filter(|(_, n)| {
+                    q.is_empty() 
+                    || fuzzy(&q, &n.rel) 
+                    || fuzzy(&q, &n.name)
+                })
                 .map(|(i, _)| i)
                 .collect();
             m.sort_by_key(|&i| {
