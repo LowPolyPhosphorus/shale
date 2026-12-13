@@ -290,6 +290,14 @@ impl App {
     }
 
     pub(crate) fn wheel(&mut self, dir: i32) {
+        if self.graph_open {
+            let d = (self.graph_depth as i32 - dir).clamp(1, 3) as u8;
+            if d != self.graph_depth {
+                self.graph_depth = d;
+                self.graph_sel = 0;
+            }
+            return;
+        }
         if self.editor.is_some() || self.any_popup() {
             return;
         }
