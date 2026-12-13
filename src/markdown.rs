@@ -652,6 +652,37 @@ pub(crate) fn graph_layout(visible: &[(usize, u8)], rx: f64, ry: f64, r1: f64) -
         .collect()
 }
 
+pub(crate) fn parse_headings(content: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_code = false;
+    let mut in_front = false;
+    for (ln, raw) in content.lines().enumerate() {
+        if ln == 0 && raw.trim() == "---" {
+            in_front = true;
+            continue;
+        }
+        if in_front {
+            if raw.trim() == "---" {
+                in_front = false;
+            }
+            continue;
+        }
+        if raw.trim_start().starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if in_code {
+            continue;
+        }
+        let trimmed = raw.trim_start();
+        let level = trimmed.chars().take_while(|&c| c == '#').count();
+        if (1..=6).contains(&level) && trimmed.chars().nth(level) == Some(' ') {
+            out.push(trimmed[level + 1..].trim().to_string());
+        }
+    }
+    out
+}
+
 #[allow(dead_code)]
 pub(crate) fn ac_query(ta: &TextArea) -> Option<String> {
     let(row, col) = ta.cursor();
@@ -659,7 +690,7 @@ pub(crate) fn ac_query(ta: &TextArea) -> Option<String> {
     let before: String = line.chars().take(col).collect();
     let pos = before.rfind("[[")?;
     let after = &before[pos + 2..];
-    if after.contains(|c| c == ']' || c == '|' || c == '#') {
+    if after.contains(|c| c == ']' || c == '|') {
         return None;
     }
     Some(after.to_string())

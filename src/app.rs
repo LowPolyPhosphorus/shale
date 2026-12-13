@@ -619,15 +619,46 @@ impl App {
                 let (matches, query) = if let Some((left, bq)) = q.split_once("#^") {
                     let left_lc = left.trim().to_lowercase();
                     let bq_lc = bq.trim().to_lowercase();
-                    let note = self.notes.iter().find(|n| {
-                        n.rel.to_lowercase() == left_lc || n.name.to_lowercase() == left_lc
-                    });
+                    let note = if left_lc.is_empty() {
+                        self.selected_note()
+                    } else {
+                        self.notes.iter().find(|n| {
+                            n.rel.to_lowercase() == left_lc || n.name.to_lowercase() == left_lc
+                        })
+                    };
                     let mut m: Vec<String> = note
                         .map(|n| {
                             parse_block_ids(&n.content)
                                 .into_iter()
                                 .filter(|id| bq_lc.is_empty() || id.to_lowercase().contains(&bq_lc))
                                 .map(|id| format!("{}#^{}", left, id))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    m.truncate(8);
+                    (m, q.clone())
+                } else if let Some((left, hq)) = q.split_once('#') {
+                    let left_lc = left.trim().to_lowercase();
+                    let hq_lc = hq.trim().to_lowercase();
+                    let note = if left_lc.is_empty() {
+                        self.selected_note()
+                    } else {
+                        self.notes.iter().find(|n| {
+                            n.rel.to_lowercase() == left_lc || n.name.to_lowercase() == left_lc
+                        })
+                    };
+                    let mut m: Vec<String> = note
+                        .map(|n| {
+                            parse_headings(&n.content)
+                                .into_iter()
+                                .filter(|h| hq_lc.is_empty() || h.to_lowercase().contains(&hq_lc))
+                                .map(|h| {
+                                    if left.is_empty() {
+                                        format!("#{}", h)
+                                    } else {
+                                        format!("{}#{}", left, h)
+                                    }
+                                }) 
                                 .collect()
                         })
                         .unwrap_or_default();
