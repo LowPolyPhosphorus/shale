@@ -3,7 +3,6 @@ use std::time::Instant;
 
 impl App {
     pub(crate) fn new(vault: &Path) -> Self {
-        let link_re = Regex::new(r"\[\[([^\]|]+)(?:[|][^\]]*)?\]\]").unwrap();
 
         let mut notes: Vec<Note> = WalkDir::new(vault)
             .into_iter()
@@ -13,10 +12,7 @@ impl App {
             .map(|e| {
                 let path = e.path().to_path_buf();
                 let content = fs::read_to_string(&path).unwrap_or_default();
-                let links: Vec<String> = link_re
-                    .captures_iter(&content)
-                    .map(|c| c[1].trim().to_lowercase())
-                    .collect();
+                let links: Vec<String> = parse_links(&content);
                 Note {
                     name: path
                         .file_stem()
@@ -2529,6 +2525,19 @@ impl App {
                         let link_text = inner.split('|').next().unwrap_or(inner).trim();
                         if self.note_exists(link_text) {
                             self.clickable_links.push((x, y, link_text.to_string(), pane));
+                        }
+                    } else if word.starts_with('[') && !word.starts_with("[[") {
+                        if let Some(mid) = word.find("](") {
+                            let rest = &word[mid + 2..];
+                            if let Some(end) = rest.find(')') {
+                                let target = rest [..end]
+                                    .split('#').next().unwrap_or("")
+                                    .trim()
+                                    .trim_end_matches(".md");
+                                if !target.is_empty() && self.note_exists(target) {
+                                    self.clickable_links.push((x, y, target.to_string(), pane));
+                                }
+                            }
                         }
                     } else if word.starts_with("#") && word.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
                         let tag_text = &word[1..];

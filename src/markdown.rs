@@ -64,6 +64,35 @@ pub(crate) fn inline_spans(text: &str, base: Style, notes: &[Note]) -> Vec<Span<
             }
         }
 
+        // [text](note.md)
+        if c == '['
+            && chars.get(i + 1) != Some(&'[')
+            && !(i > 0 && chars[i - 1] == '!')
+        {
+            if let Some(close_br) = find_close(&chars, i + 1, &[']']) {
+                if chars.get(close_br + 1) == Some(&'(') {
+                    if let Some(close_par) = find_close(&chars, close_br + 2, &[')']) {
+                        let target: String = chars[close_br + 2..close_par].iter().collect();
+                        let t = target.split('#').next().unwrap_or(&target).trim();
+                        let t = t.trim_end_matches(".md");
+                        let is_url = t.starts_with("http://") || t.starts_with("https://");
+                        if is_url || resolve_link(notes, t).is_some() {
+                            push_buf(&mut spans, &mut buf, base);
+                            let label: String = chars[i + 1..close_br].iter().collect();
+                            let style = if is_url {
+                                base.fg(Color::Cyan)
+                            } else {
+                                base.fg(Color::Yellow)
+                            };
+                            spans.push(Span::styled(label, style));
+                            i = close_par + 1;
+                            continue;
+                        }
+                    }
+                } 
+            }
+        }
+
         // **bold**
         if c == '*' && chars.get(i + 1) == Some(&'*') {
             if let Some(end) = find_close(&chars, i + 2, &['*', '*']) {
@@ -400,6 +429,7 @@ pub(crate) fn parse_block_ids(content: &str) -> Vec<String> {
 pub(crate) fn resolve_link(notes: &[Note], target: &str) -> Option<usize> {
     let t = target.split('#').next().unwrap_or(target)
         .trim().trim_start_matches("./").replace('\\', "/").to_lowercase();
+    let t = t.trim_end_matches(".md").to_string();
     if let Some(i) = notes.iter().position(|n| n.rel.to_lowercase() == t) {
         return Some(i);
     }
@@ -453,10 +483,24 @@ pub(crate) fn rewrite_wiki_links(
 
 pub(crate) fn parse_links(content: &str) -> Vec<String> {
     let re = Regex::new(r"\[\[([^\]|]+)(?:[|][^\]]*)?\]\]").unwrap();
-    let links: Vec<String> = re
+    let mut links: Vec<String> = re
         .captures_iter(content)
         .map(|c| c[1].trim().to_lowercase())
         .collect();
+    let md = Regex::new(r"\[[^\]]*\]\(([^)]+)\)").unwrap();
+    for caps in md.captures_iter(content) {
+        let raw = caps[1].trim();
+        let target = raw.split('#').next().unwrap_or(raw).trim();
+        let target = target.trim_end_matches(".md");
+        let ext = target.rsplit('.').next().unwrap_or("").to_lowercase();
+        let is_file = matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "pdf" | "mp4"
+        );
+        if !target.is_empty() && !target.starts_with("http") && !is_file {
+            links.push(target.replace('\\', "/").to_lowercase());
+        }
+    }
     links
 }
 
