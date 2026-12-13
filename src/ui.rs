@@ -3,6 +3,7 @@ use crate::*;
 pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
     let [tab_area, body, status_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
+        app.tabs_area = tab_area;
     let tab_line = if app.tabs.is_empty() {
         Line::styled(" (no tabs) ", Style::new().fg(Color::DarkGray))
     } else {

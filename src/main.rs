@@ -101,6 +101,7 @@ pub(crate) struct App {
     pub(crate) split_note: Option<usize>,
     pub(crate) pane_focus: usize,
     pub(crate) notes_area: Rect,
+    pub(crate) tabs_area: Rect,
     pub(crate) preview_width: usize,
     pub(crate) links_rect: Rect,
     pub(crate) back_rect: Rect,

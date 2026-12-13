@@ -72,6 +72,7 @@ impl App {
             split_note: None,
             pane_focus: 0,
             notes_area: Rect::default(),
+            tabs_area: Rect::default(),
             preview_width: 80,
             links_rect: Rect::default(),
             back_rect: Rect::default(),
@@ -2471,8 +2472,36 @@ impl App {
         }
     }
 
+    pub(crate) fn click_tab(&mut self, x: u16) {
+        let cx = x.saturating_sub(self.tabs_area.x) as i32;
+        let mut pos: i32 = -(self.tab_scroll as i32);
+        let tabs = self.tabs.clone();
+        for (i, note_idx) in tabs.iter().copied().enumerate() {
+            let name_len = self
+                .notes
+                .get(note_idx)
+                .map(|n| n.name.chars().count())
+                .unwrap_or(1) as i32;
+            let w = name_len + 3;
+            if cx >= pos && cx < pos + w {
+                self.active_tab = i;
+                self.sync_active_tab();
+                self.save_tabs();
+                return;
+            }
+            pos += w;
+        }
+    }
+
     pub(crate) fn handle_click(&mut self, x: u16, y: u16) {
         if self.editor.is_some() || self.any_popup() {
+            return;
+        }
+        if y == self.tabs_area.y
+            && x >= self.tabs_area.x
+            && x < self.tabs_area.x + self.tabs_area.width
+        {
+            self.click_tab(x);
             return;
         }
         if let Some(row) = row_in(self.notes_area, x, y) {
