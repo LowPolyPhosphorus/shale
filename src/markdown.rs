@@ -519,15 +519,20 @@ pub(crate) fn parse_links(content: &str) -> Vec<String> {
     let md = Regex::new(r"\[[^\]]*\]\(([^)]+)\)").unwrap();
     for caps in md.captures_iter(content) {
         let raw = caps[1].trim();
-        let target = raw.split('#').next().unwrap_or(raw).trim();
-        let target = target.trim_end_matches(".md");
-        let ext = target.rsplit('.').next().unwrap_or("").to_lowercase();
+        let (path, hash) = raw.split_once('#').unwrap_or((raw, ""));
+        let path = path.trim().trim_end_matches(".md");
+        let ext = path.rsplit('.').next().unwrap_or("").to_lowercase();
         let is_file = matches!(
             ext.as_str(),
             "png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "pdf" | "mp4"
         );
-        if !target.is_empty() && !target.starts_with("http") && !is_file {
-            links.push(target.replace('\\', "/").to_lowercase());
+        if !path.is_empty() && !path.starts_with("http") && !is_file {
+            let mut link = path.replace('\\', "/").to_lowercase();
+            if !hash.is_empty() {
+                link.push('#');
+                link.push_str(hash.trim());
+            }
+            links.push(link);
         }
     }
     links

@@ -2531,12 +2531,16 @@ impl App {
                         if let Some(mid) = word.find("](") {
                             let rest = &word[mid + 2..];
                             if let Some(end) = rest.find(')') {
-                                let target = rest [..end]
-                                    .split('#').next().unwrap_or("")
-                                    .trim()
-                                    .trim_end_matches(".md");
-                                if !target.is_empty() && !target.starts_with("http") {
-                                    self.clickable_links.push((x, y, target.to_string(), pane));
+                                let raw = rest[..end].trim();
+                                let (path, hash) = raw.split_once('#').unwrap_or((raw, ""));
+                                let path = path.trim_end_matches(".md");
+                                if !path.is_empty() && !path.starts_with("http") {
+                                    let mut link = path.to_string();
+                                    if !hash.is_empty() {
+                                        link.push('#');
+                                        link.push_str(hash);
+                                    }
+                                    self.clickable_links.push((x, y, link, pane));
                                 }
                             }
                         }
