@@ -555,6 +555,13 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         let ry = hd / 2.0 * 0.80;
         let r1 = if app.graph_depth >= 2 { 0.5 } else { 0.85 };
         let pos = graph_layout(&visible, rx, ry, r1);
+        let cols = area.width.saturating_sub(2).max(1) as f64;
+        let rows = area.height.saturating_sub(2).max(1) as f64;
+        let to_screen = |px: f64, py: f64| -> (u16, u16) {
+            let fx = ((px + wd / 2.0) / wd * cols).max(0.0).min(cols- 1.0);
+            let fy = ((hd / 2.0 - py) / hd * rows).max(0.0).min(rows - 1.0);
+            (area.x + 1 + fx as u16, area.y + 1 + fy as u16)
+        };
 
         let mut edges: Vec<(f64, f64, f64, f64)> = Vec::new();
         for (k, &(note_idx, ring)) in visible.iter().enumerate() {
@@ -589,6 +596,15 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
                 // Center the label on the node
                 let x = pos[k].0 - text.chars().count() as f64;
                 (x, pos[k].1, text, style)
+            })
+            .collect();
+        app.graph_hit = labels
+            .iter()
+            .zip(visible.iter())
+            .map(|((x, y, text, _), &(note_idx, _))| {
+                let len = text.chars().count() as u16;
+                let (sx, sy) = to_screen(*x, *y);
+                (sx, sx.saturating_add(len), sy, note_idx)
             })
             .collect();
 

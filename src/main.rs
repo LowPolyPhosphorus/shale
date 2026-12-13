@@ -131,6 +131,7 @@ pub(crate) struct App {
     pub(crate) graph_adj: Vec<Vec<usize>>,
     pub(crate) graph_depth: u8,
     pub(crate) graph_sel: usize,
+    pub(crate) graph_hit: Vec<(u16, u16, u16, usize)>,
     pub(crate) help_open: bool,
     pub(crate) ac_open: bool,
     pub(crate) ac_query: String,

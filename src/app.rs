@@ -102,6 +102,7 @@ impl App {
             graph_adj: Vec::new(),
             graph_depth: 2,
             graph_sel: 0,
+            graph_hit: Vec::new(),
             help_open: false,
             ac_open: false,
             ac_query: String::new(),
@@ -2520,6 +2521,20 @@ impl App {
     }
 
     pub(crate) fn handle_click(&mut self, x: u16, y: u16) {
+        if self.graph_open {
+            if let Some(idx) = self
+                .graph_hit
+                .iter()
+                .find(|(x1, x2, gy, _)| *gy == y && x >= *x1 && x < *x2)
+                .map(|(_, _, _, i)| *i)
+            {
+                if let Some(pos) = self.graph_visible().iter().position(|&(i, _)| i == idx) {
+                    self.graph_sel = pos;
+                    self.handle_graph_key(KeyCode::Enter);
+                }
+            }
+            return;
+        }
         if self.editor.is_some() || self.any_popup() {
             return;
         }
