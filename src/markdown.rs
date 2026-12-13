@@ -76,6 +76,7 @@ pub(crate) fn inline_spans(text: &str, base: Style, notes: &[Note]) -> Vec<Span<
                         let t = target.split('#').next().unwrap_or(&target).trim();
                         let t = t.trim_end_matches(".md");
                         let is_url = t.starts_with("http://") || t.starts_with("https://");
+                        let is_anchor = target.trim_start().starts_with('#');
                         let ext = t.rsplit('.').next().unwrap_or("").to_lowercase();
                         let is_file = matches!(
                             ext.as_str(),
@@ -84,7 +85,7 @@ pub(crate) fn inline_spans(text: &str, base: Style, notes: &[Note]) -> Vec<Span<
                         if !is_file {
                             push_buf(&mut spans, &mut buf, base);
                             let label: String = chars[i + 1..close_br].iter().collect();
-                            let style = if is_url {
+                            let style = if is_url || is_anchor {
                                 base.fg(Color::Cyan)
                             } else if resolve_link(notes, t).is_some() {
                                 base.fg(Color::Red)

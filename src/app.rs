@@ -421,6 +421,20 @@ impl App {
     }
 
     pub(crate) fn open_link_target(&mut self, pane: usize, target: &str) {
+        if let Some(h) = target.trim().strip_prefix('#') {
+            let h = h.trim();
+            if let Some(n) = self.pane_note(pane) {
+                let ln = if h.starts_with('^') {
+                    block_line(&self.notes[n].content, h)
+                } else {
+                    heading_line(&self.notes[n].content, &h.to_lowercase())
+                };
+                if let Some(ln) = ln {
+                    self.scroll_to_line(n, ln);
+                }
+            }
+            return;
+        }
         if let Some(idx) = resolve_link(&self.notes, target) {
             self.pane_jump_to(pane, idx);
             self.reset_link_selection();
@@ -2534,7 +2548,7 @@ impl App {
                                 let raw = rest[..end].trim();
                                 let (path, hash) = raw.split_once('#').unwrap_or((raw, ""));
                                 let path = path.trim_end_matches(".md");
-                                if !path.is_empty() && !path.starts_with("http") {
+                                if !path.is_empty() || !hash.is_empty() && !path.starts_with("http") {
                                     let mut link = path.to_string();
                                     if !hash.is_empty() {
                                         link.push('#');
