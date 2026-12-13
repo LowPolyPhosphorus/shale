@@ -128,6 +128,7 @@ pub(crate) struct App {
     pub(crate) tag_state: ListState,
     pub(crate) graph_open: bool,
     pub(crate) graph_center: usize,
+    pub(crate) graph_global: bool,
     pub(crate) graph_adj: Vec<Vec<usize>>,
     pub(crate) graph_depth: u8,
     pub(crate) graph_sel: usize,

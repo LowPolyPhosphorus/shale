@@ -99,6 +99,7 @@ impl App {
             tag_state: ListState::default(),
             graph_open: false,
             graph_center: 0,
+            graph_global: false,
             graph_adj: Vec::new(),
             graph_depth: 2,
             graph_sel: 0,
@@ -291,12 +292,14 @@ impl App {
 
     pub(crate) fn wheel(&mut self, dir: i32) {
         if self.graph_open {
-            let d = (self.graph_depth as i32 - dir).clamp(1, 3) as u8;
-            if d != self.graph_depth {
-                self.graph_depth = d;
-                self.graph_sel = 0;
+            if self.graph_open {
+                let d = (self.graph_depth as i32 - dir).clamp(1, 3) as u8;
+                if d != self.graph_depth {
+                    self.graph_depth = d;
+                    self.graph_sel = 0;
+                }
+                return;
             }
-            return;
         }
         if self.editor.is_some() || self.any_popup() {
             return;
@@ -1089,12 +1092,28 @@ impl App {
         let Some(sel) = self.selected_note_idx()else { return };
         self.graph_adj = self.build_adjency();
         self.graph_center = sel;
+        self.graph_global = false;
         self.graph_depth = 2;
         self.graph_sel = 0;
         self.graph_open = true;
     }
 
     pub(crate) fn graph_visible(&self) -> Vec<(usize, u8)> {
+        if self.graph_global {
+            let c = self.graph_center;
+            return (0..self.notes.len())
+                .map(|i| {
+                    let ring = if i == c {
+                        0
+                    } else if self.graph_adj.get(c).map_or(false, |v| v.contains(&i)) {
+                        1
+                    } else {
+                        2
+                    };
+                    (i, ring)
+                })
+                .collect();
+        }
         let c = self.graph_center;
         let mut out = vec![(c, 0u8)];
         let Some(first) = self.graph_adj.get(c) else { return out };
@@ -1133,6 +1152,10 @@ impl App {
     pub(crate) fn handle_graph_key(&mut self, code: KeyCode) {
         let count = self.graph_visible().len().max(1);
         match code {
+            KeyCode::Char('G') => {
+                self.graph_global = !self.graph_global;
+                self.graph_sel = 0;
+            }
             KeyCode::Esc | KeyCode::Char('g') | KeyCode::Char('q') => self.graph_open = false,
             KeyCode::Right
             | KeyCode::Down

@@ -554,7 +554,18 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         let rx = wd / 2.0 * 0.72;
         let ry = hd / 2.0 * 0.80;
         let r1 = if app.graph_depth >= 2 { 0.5 } else { 0.85 };
-        let pos = graph_layout(&visible, rx, ry, r1);
+        let pos: Vec<(f64, f64)> = if app.graph_global {
+            let n = visible.len().max(1) as f64;
+            (0..visible.len())
+                .map(|i| {
+                    let a = std::f64::consts::TAU * i as f64 / n
+                        - std::f64::consts::FRAC_PI_2;
+                    (a.cos() * rx * 0.95, a.sin() * ry * 0.95)
+                })
+                .collect()
+        } else {
+            graph_layout(&visible, rx, ry, r1)
+        };
         let cols = area.width.saturating_sub(2).max(1) as f64;
         let rows = area.height.saturating_sub(2).max(1) as f64;
         let to_screen = |px: f64, py: f64| -> (u16, u16) {
@@ -564,18 +575,29 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         };
 
         let mut edges: Vec<(f64, f64, f64, f64)> = Vec::new();
-        for (k, &(note_idx, ring)) in visible.iter().enumerate() {
-            if ring == 0 {
-                continue;
+        if app.graph_global {
+            for i in 0..visible.len() {
+                for &nb in &app.graph_adj[visible[i].0] {
+                    if let Some(j) = visible.iter().position(|&(x, _)| x == nb) {
+                        if j > i {
+                            edges.push((pos[i].0, pos[i].1, pos[j].0, pos[j].1));
+                        }
+                    }
+                }
             }
-            let parent = visible
-                .iter()
-                .position(|&(p, r)| r + 1 == ring && app.graph_adj[p].contains(&note_idx));
-            if let Some(p) = parent {
-                edges.push((pos[p].0, pos[p].1, pos[k].0, pos[k].1));
+        } else {
+            for (k, &(note_idx, ring)) in visible.iter().enumerate() {
+                if ring == 0 {
+                    continue;
+                }
+                let parent = visible
+                    .iter()
+                    .position(|&(p, r)| r + 1 == ring && app.graph_adj[p].contains(&note_idx));
+                if let Some(p) = parent {
+                    edges.push((pos[p].0, pos[p].1, pos[k].0, pos[k].1));
+                }
             }
         }
-
         let labels: Vec<(f64, f64, String, Style)> = visible
             .iter()
             .enumerate()
@@ -608,8 +630,9 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             })
             .collect();
 
+        let mode = if app.graph_global { "global " } else { "local" };    
         let title = format!(
-            " Graph: {} ({} shown) - j/k move, Enter recenter, 1/2/3 depth, Esc close ",
+            " Graph: ({mode}): {} ({} shown) - j/k move, Enter recenter, 1/2/3 depth, Esc close ",
             app.notes[app.graph_center].name,
             visible.len()
         );
@@ -653,6 +676,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             Line::from("  /               search (tag:/path:/file:), Tab = replace field, Enter = replace all"),
             Line::from("  t               browse tags"),
             Line::from("  g               graph view"),
+            Line::from("  G (in graph)    toggle whole-vault graph"),
             Line::from("  u               unresolved links and orphans"),
             Line::from("  p               frontmatter properties (a adds one)"),
             Line::from("  O               outline (headings of this note)"),
