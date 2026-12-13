@@ -2933,6 +2933,8 @@ impl App {
                         let start = l.find("[[")? + 2;
                         let end = l[start..].find("]]")? + start;
                         Some(l[start..end].split('|').next().unwrap_or("").trim().to_string())
+                    }).or_else(|| {
+                        content.lines().nth(ln).and_then(|l| parse_links(l).into_iter().next())
                     });
                     if let Some(target) = target {
                         self.open_link_target(pane, &target);
