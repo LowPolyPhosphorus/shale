@@ -478,6 +478,28 @@ pub(crate) fn rewrite_wiki_links(
             }
         })
         .into_owned();
+    let md = Regex::new(r"(!?\[[^\]]*\]\()([^)]+)(\))").unwrap();
+    let out = md   
+        .replace_all(&out, |caps: &regex::Captures| {
+            let target = &caps[2];
+            let (path, hash) = target.split_once('#').unwrap_or((target, ""));
+            let norm = normalize_link_target(path)
+                .trim_end_matches(".md")
+                .to_string();
+            if let Some(new_target) = replace(&norm) {
+                count += 1;
+                let mut link = format!("{}{}.md", &caps[1], new_target);
+                if !hash.is_empty() {
+                    link.push('#');
+                    link.push_str(hash);
+                }
+                link.push_str(&caps[3]);
+                link
+            } else {
+                caps[0].to_string()
+            }
+        })
+        .into_owned();
     (out, count)
 }
 
