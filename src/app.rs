@@ -1017,7 +1017,7 @@ impl App {
                 if let Some(j) = resolve_link(&self.notes, l) {
                     if j != i {
                         adj[i].push(j);
-                        adj[i].push(i);
+                        adj[j].push(i);
                     }
                 }
             }
