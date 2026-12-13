@@ -1011,18 +1011,13 @@ impl App {
     }
 
     pub(crate) fn build_adjency(&self) -> Vec<Vec<usize>> {
-        use std::collections::HashMap;
-        let mut by_name: HashMap<String, usize> = HashMap::new();
-        for (i, n) in self.notes.iter().enumerate() {
-            by_name.insert(n.name.to_lowercase(), i);
-        }
         let mut adj: Vec<Vec<usize>> = vec![Vec::new(); self.notes.len()];
         for (i, n) in self.notes.iter().enumerate() {
             for l in &n.links {
-                if let Some(&j) = by_name.get(l) {
+                if let Some(j) = resolve_link(&self.notes, l) {
                     if j != i {
                         adj[i].push(j);
-                        adj[j].push(i);
+                        adj[i].push(i);
                     }
                 }
             }
@@ -1060,6 +1055,22 @@ impl App {
                 }
             }
         }
+        if self.graph_depth >= 3 {
+            let ring2: Vec<usize> = out
+                .iter()
+                .filter(|&&(_, r)| r == 2)
+                .map(|&(i, _)| i)
+                .collect();
+            let mut added = 0usize;
+            for n in ring2 {
+                for &m in &self.graph_adj[n] {
+                    if added < 50 && !out.iter().any(|&(x, _)| x == m) {
+                        out.push((m, 3));
+                        added += 1;
+                    }
+                }
+            }
+        }
         out
     }
 
@@ -1086,6 +1097,10 @@ impl App {
             }
             KeyCode::Char('2') => {
                 self.graph_depth = 2;
+                self.graph_sel = 0;
+            }
+            KeyCode::Char('3') => {
+                self.graph_depth = 3;
                 self.graph_sel = 0;
             }
             KeyCode::Enter => {

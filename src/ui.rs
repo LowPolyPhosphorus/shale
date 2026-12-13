@@ -385,7 +385,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         };
         frame.render_widget(
             Paragraph::new(format!("{}_", app.query))
-                .block(Block::bordered().title(" Go to note ")),
+                .block(Block::bordered().title(title)),
             input_area,
         );
 
@@ -557,17 +557,14 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
 
         let mut edges: Vec<(f64, f64, f64, f64)> = Vec::new();
         for (k, &(note_idx, ring)) in visible.iter().enumerate() {
-            match ring {
-                1 => edges.push((pos[0].0, pos[0].1, pos[k].0, pos[k].1)),
-                2 => {
-                    let parent = visible
-                        .iter()
-                        .position(|&(p, r)| r == 1 && app.graph_adj[p].contains(&note_idx));
-                    if let Some(p) = parent {
-                        edges.push((pos[p].0, pos[p].1, pos[k].0, pos[k].1));
-                    }
-                }
-                _ => {}
+            if ring == 0 {
+                continue;
+            }
+            let parent = visible
+                .iter()
+                .position(|&(p, r)| r + 1 == ring && app.graph_adj[p].contains(&note_idx));
+            if let Some(p) = parent {
+                edges.push((pos[p].0, pos[p].1, pos[k].0, pos[k].1));
             }
         }
 
@@ -575,7 +572,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             .iter()
             .enumerate()
             .map(|(k, &(note_idx, ring))| {
-                let name: String = app.notes[note_idx].name.chars().take(18).collect();
+                let name: String = app.notes[note_idx].rel.chars().take(18).collect();
                 let text = format!("● {name}");
                 let mut style = match ring {
                     0 => Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
@@ -595,7 +592,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             .collect();
 
         let title = format!(
-            " Graph: {} ({} shown) - j/k move, Enter recenter, 1/2 depth, Esc close ",
+            " Graph: {} ({} shown) - j/k move, Enter recenter, 1/2/3 depth, Esc close ",
             app.notes[app.graph_center].name,
             visible.len()
         );
