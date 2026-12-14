@@ -118,6 +118,8 @@ impl App {
             prompt_move: false,
             prompt_tag: false,
             tag_rename_from: String::new(),
+            calendar_open: false,
+            calendar_sel: chrono::Local::now().date_naive(),
             props_open: false,
             props_items: Vec::new(),
             props_state: ListState::default(),
@@ -501,8 +503,53 @@ impl App {
         }
     }
 
-    pub(crate) fn open_daily(&mut self) {
-        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    pub(crate) fn open_calendar(&mut self) {
+        self.calendar_sel = chrono::Local::now().date_naive();
+        self.calendar_open = true;
+    }
+
+    pub(crate) fn handle_calendar_key(&mut self, code: KeyCode) {
+        use chrono::Months;
+        match code {
+            KeyCode::Esc => self.calendar_open = false,
+            KeyCode::Left => {
+                if let Some(d) = self.calendar_sel.pred_opt() {
+                    self.calendar_sel = d;
+                }
+            }
+            KeyCode::Right => {
+                if let Some(d) = self.calendar_sel.succ_opt() {
+                    self.calendar_sel = d;
+                }
+            }
+            KeyCode::Up => {
+                for _ in 0..7 {
+                    if let Some(d) = self.calendar_sel.pred_opt() {
+                        self.calendar_sel = d;
+                    }
+                }
+            }
+            KeyCode::PageUp => {
+                if let Some(d) = self.calendar_sel.checked_sub_months(Months::new(1)) {
+                    self.calendar_sel = d;
+                }
+            }
+            KeyCode::PageDown => {
+                if let Some(d) = self.calendar_sel.checked_add_months(Months::new(1)) {
+                    self.calendar_sel = d;
+                }
+            }
+            KeyCode::Char('t') => self.calendar_sel = chrono::Local::now().date_naive(),
+            KeyCode::Enter => {
+                self.calendar_open = false;
+                self.open_daily_on(self.calendar_sel);
+            }
+            _ => {}
+        }
+    }
+    
+    pub(crate) fn open_daily_on(&mut self, date: chrono::NaiveDate) {
+        let today = date.format("%Y-%m-%d").to_string();
         let vault = self.vault.clone();
         let path = vault.join(format!("{today}.md"));
         let existed = path.exists();
@@ -2912,6 +2959,10 @@ impl App {
             self.handle_tag_key(code);
             return;
         }
+        if self.calendar_open {
+            self.handle_calendar_key(code);
+            return;
+        }
         if self.graph_open {
             self.handle_graph_key(code);
             return;
@@ -3123,7 +3174,7 @@ impl App {
                 self.prompt_move = false;
                 self.prompt_open = true;
             }
-            KeyCode::Char('d') => self.open_daily(),
+            KeyCode::Char('d') => self.open_calendar(),
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('f') => self.open_find(),
             KeyCode::Char('t') => self.open_tags(),

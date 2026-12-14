@@ -535,7 +535,68 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             popup,
         );
     }
-    
+
+    if app.calendar_open {
+        use chrono::{Datelike, NaiveDate};
+        let area = frame.area();
+        let w = 30u16.min(area.width.saturating_sub(4));
+        let h = 10u16.min(area.height.saturating_sub(4));
+        let popup = Rect::new(
+            area.x + (area.width.saturating_sub(w)) / 2,
+            area.y + 2,
+            w,
+            h,
+        );
+        frame.render_widget(Clear, popup);
+        let sel = app.calendar_sel;
+        let today = chrono::Local::now().date_naive();
+        let first = NaiveDate::from_ymd_opt(sel.year(), sel.month(), 1).unwrap();
+        let (ny, nm) = if sel.month() == 2 {
+            (sel.year() + 1, 1)
+        } else {
+            (sel.year(), sel.month() + 1)
+        };
+        let next = NaiveDate::from_ymd_opt(ny, nm, 1).unwrap();
+        let days = (next - first).num_days() as u32;
+        let lead = first.weekday().num_days_from_sunday() as usize;
+        let mut rows: Vec<Line> = Vec::new();
+        rows.push(Line::from(Span::styled(
+            " Su Mo Tu We Th Fr Sa",
+            Style::new().fg(Color::DarkGray),
+        )));
+        let mut week: Vec<Span> = Vec::new();
+        for _ in 0..lead {
+            week.push(Span::raw("   "));
+        }
+        for d in 1..=days {
+            if week.len() == 7 {
+                rows.push(Line::from(week.clone()));
+                week.clear();
+            }
+            let date = NaiveDate::from_ymd_opt(sel.year(), sel.month(), d).unwrap();
+            let mut style = Style::new();
+            if date == today {
+                style = style.fg(Color::Cyan);
+            }
+            if date == sel {
+                style = style
+                    .bg(Color::Cyan)
+                    .fg(Color::Black)
+                    .add_modifier(Modifier::BOLD);
+            }
+            week.push(Span::styled(format!("{:>2} ", d), style));
+        }
+        while week.len() < 7 {
+            week.push(Span::raw("   "));
+        }
+        rows.push(Line::from(week));
+        let title = format!(" {} - Enter = open ", sel.format("%B %Y"));
+        frame.render_widget(
+            Paragraph::new(rows).block(Block::bordered().title(title)),
+            popup,
+        );
+    }
+
     if app.tag_open {
         let area = frame.area();
         let w = area.width * 6 / 10;
