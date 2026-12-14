@@ -1451,12 +1451,12 @@ fn build_image_lines(
     let width = width.max(1);
 
     let mut cols = width.min((iw + 1) / 2).max(1);
-    let mut rows = ((cols as f64) * (ih as f64) / (iw as f64)).round().max(1.0) as usize;
+    let mut rows = ((cols as f64) * (ih as f64) / (2.0 * iw as f64)).round().max(1.0) as usize;
     if rows > max_rows {
         rows = max_rows.max(1);
-        cols = ((rows as f64) * (iw as f64) / (ih as f64)).round().max(4.0) as usize;
+        cols = ((2.0 * rows as f64) * (iw as f64) / (ih as f64)).round().max(4.0) as usize;
         cols = cols.min(width);
-        rows = ((cols as f64) * (ih as f64) / (iw as f64)).round().max(1.0) as usize;
+        rows = ((cols as f64) * (ih as f64) / (2.0 * iw as f64)).round().max(1.0) as usize;
         rows = rows.min(max_rows);
     }
 

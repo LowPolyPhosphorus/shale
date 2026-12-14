@@ -6,53 +6,76 @@
 
 <p align="center">
     A terminal notes app for Markdown vaults, written in Rust.<br>
-    Wikilinks, backlinks, tags, tasks, tabs, split view, graphs, tags, tasks and an built-in editor, all from your keyboard.
+    Wikilinks, backlinks, tags, tasks, tabs, split view, graphs, a rendered preview and a built-in editor, all from your keyboard.
 </p>
 
 ![alt text](images/selected-note.png)
 
-Shale reads a folder of `.md` files, the same layout Obsidian uses, so you can point it an existing vault and start browsing. Your notes stay in plain markdown files on disk. There is no database and no lock-in.
+Shale reads a folder of `.md` files, the same layout Obsidian uses, so you can point it at an existing vault and start browsing. Your notes stay in plain markdown files on disk. There is no database and no lock-in.
 
 ## Contents
 
-- [Feature](#features)
+- [Features](#features)
 - [Install](#install)
 - [Usage](#usage)
-- [Keybindings](#keybindings)
-- [Configuration](#how-it-works)
+- [Keys](#keys)
+- [Config](#config)
 - [Limitations](#limitations)
-- [Project layout](#project-layout)
-- [Contributing](#contributing)
 - [License](#license)
 
 ## Features
 
-- Wikilinks with backlinks, and `(missing)` links you can create with Enter
-- Wikilinks to headings (`[[Note#Heading]]`) and resolution by vault-relative path
-- Back and forward history
-- Graph view of a note and its neighbours
-- Quick switcher, vault-wide search and replace, and a tag browser (tags from inline text and YAML frontmatter)
-- Collapsible folder tree, folder paths in the note list, backlinks and recent notes
-- Built-in editor with `[[` link autocomplete and live preview while editing
-- Editable frontmatter properties panel, with property creation
-- Outline popup to jump to headings
-- Unresolved links and orphans pane
-- Embeds rendered in the preview
-- Task list with checkboxes you can toggle
-- Rename (updates links), delete to `.trash` with permanent delete from the trash popup, daily notes
-- Multiple named vaults with a vault selector
-- Remappable keybindings from the config file
-- Sort by name or modified date, word count in the status bar
-- Live reload when files change on disk
-- Tabs: `[` / `]` switch tabs, `x` closes active tab (restored on launch).
-- Split pane: `\` toggles split, `|` pins current note to split, `Tab` switches pane focus
-- Bookmarks: `b` toggle bookmark, `B` open bookmarks list (saved in config).
-- Search/palette: `:` command palette, `f` find in note, `/` search supports `tag:`, `path:`, `file:`.
-- Editor: `Ctrl+Z` / `Ctrl+Y` undo/redo, `Ctrl+Enter` follows `[[link]]` under cursor.
-- Note actions: `m` move, `Y` duplicate, `C` copy path, `v` copy wiki link, `W` show in file explorer, `z` random note.
-- Preview: `Home` / `End` jump top/bottom, backlink count in title, clickable task checkboxes, callouts render.
-- Links/embeds: unresolved `[[links]]` create on follow; supports `![[note#Heading]]` and `![[note#^block]]` embeds.
-- Templates (config): `note_template = C:\path\to\note.md` uses `{{date}} {{time}} {{title}}`; `daily_template` uses `{date} {time} {title}`.
+### Notes and links
+
+- Wikilinks with backlinks, unresolved links you can create with Enter
+- Heading and block anchors, frontmatter aliases, and resolution by vault-relative path
+- `[text](note.md)` markdown links, rewritten when a note is renamed or moved
+- Embeds: `![[note]]`, `![[note#Heading]]` and `![[note#^block]]`
+- Backlinks with a context line, unlinked mentions and a mention count
+- Back and forward history, and a global jump palette
+
+### Preview
+
+- Headings, bold, italic, inline code, lists and task checkboxes
+- GFM tables rendered as bordered boxes that fit the pane
+- Fenced code with language-aware highlighting
+- Obsidian callouts with icons, aliases and colors
+- Inline images with quadrant rendering, click to open the original (work in progress)
+- Clickable links, tags, tasks and images
+- Horizontal rules, dimmed frontmatter, and per note scroll and cursor memory
+
+### Graph
+
+- Local graph for the current note and a whole vault graph
+- Force directed layout, click a node to recenter, mouse wheel changes depth
+
+### Editing
+
+- Built-in editor with live preview, `[[` autocomplete for notes, headings and block refs
+- Undo and redo, `Ctrl+Enter` follows the link under the cursor, `Ctrl+B` inserts a block id
+- Frontmatter properties panel with property creation
+- Note and daily note templates from config
+
+### Search
+
+- Vault search with `tag:`, `path:` and `file:` filters, plus replace all
+- Find in note, quick switcher and tag browser
+- Unresolved links and orphan health view
+
+### Files and vaults
+
+- Collapsible folder tree, sort by name or modified date
+- Rename updates links, move, duplicate, copy path, copy wiki link, reveal in explorer
+- Delete to `.trash`, permanent delete from the trash view
+- Daily notes with a calendar picker
+- Multiple named vaults, live reload when files change on disk
+
+### Interface
+
+- Tabs and a split pane with its own cursor and scroll position
+- Bookmarks, tasks pane, outline popup and a shortcut hints box
+- Mouse support for clicks, wheel scrolling, tabs and middle click to close
+- Status bar with word count, command palette, remappable keys
 
 ![Graph view](images/graph.png)
 
@@ -94,35 +117,30 @@ cargo install --git https://github.com/LowPolyPhosphorus/shale
 shale "C:\path\to\your\vault"
 ```
 
-save a default vault once, then it runs with no arguments:
+Save a default vault once, then it runs with no arguments:
 
 ```
 shale --set-vault "C:\path\to\your\vault"
 shale
 ```
 
-Rename and delete change real files, so try them on a copy first
-
-## Why
-
-I wanted my notes from Obsidian to stay in plain markdown and I made shale to open existing vaults as is.
-It runs in any terminal, starts instantly, and gives you links, backlinks, graphs, and a search without a heavy app.
+Rename and delete change real files, so try them on a copy first.
 
 ## Keys
 
 | Key | Action |
 | --- | --- |
-| `j` `k` `↑` `↓` | Move in the focused list |
-| `Tab` | Switch Notes and Links focus |
+| `j` `k` `Up` `Down` | Move in the focused list |
+| `Tab` | Switch focus between panes |
 | `Enter` | Follow a link |
 | `Backspace` `h` | Back |
 | `l` | Forward |
-| `PgUp` `PgDn` | Scroll the preview (or mouse wheel) |
-| Click | Select a note or follow a link |
-| `Ctrl+D` `Ctrl+U` | Half-page down, up |
-| `Ctrl+B` `Ctrl+O` | Hide or show the notes list, links pane |
-| `Ctrl+P` | Quick switcher |
-| `/` | Search all notes (`Tab` = replace field, `Enter` = replace all) |
+| `PgUp` `PgDn` | Scroll the preview |
+| Mouse wheel | Scroll, or change graph depth |
+| Click | Select a note, follow a link, open an image |
+| `/` | Search all notes (`Tab` replace field, `Enter` replace all) |
+| `:` | Command palette |
+| `f` | Find in note |
 | `t` | Browse tags |
 | `g` | Graph view |
 | `u` | Unresolved links and orphans |
@@ -131,13 +149,24 @@ It runs in any terminal, starts instantly, and gives you links, backlinks, graph
 | `e` | Edit in the app (`Ctrl+S` save, `Esc` exit) |
 | `E` | Edit in an external editor |
 | `n` | New note |
-| `d` | Daily note |
+| `d` | Daily note (calendar picker) |
+| `[` `]` | Previous and next tab |
+| `x` | Close the active tab |
+| `\` | Toggle split pane |
+| `|` | Pin the current note to the split pane |
+| `b` `B` | Toggle bookmark, open bookmarks |
 | `R` | Rename (updates links) |
+| `m` | Move to another folder |
+| `Y` | Duplicate note |
+| `C` `v` | Copy path, copy wiki link |
+| `W` | Show in the file explorer |
+| `z` | Open a random note |
 | `D` | Delete to `.trash` |
 | `T` | Task list (`Space` toggles) |
 | `o` | Recent notes |
-| `s` | Toggle sort (name / modified) |
-| `Ctrl+G` | Switch vault |
+| `s` | Toggle sort (name or modified) |
+| `H` | Toggle shortcut hints |
+| `G` | Switch vault |
 | `r` | Reload the vault from disk |
 | `?` | Full key list |
 | `q` `Esc` | Quit |
@@ -153,9 +182,11 @@ daily_template = C:\path\to\daily-template.md
 note_template = C:\path\to\note-template.md
 ```
 
+Keys can be remapped with `remap = a:b,c:d` in the same file.
+
 ## Limitations
 
-Notes in subfolders currently show in one flat list and links match on file name only, Embeds, frontmatter aliases and `[text](note.md)` links are not supported yet.
+Image rendering is experimental. Local images are drawn with quadrant blocks and downscaled to fit, clicking opens the original file, and remote image URLs are shown as text instead of being fetched. There is no Kitty or Sixel pixel protocol yet, so large images stay soft. Tables wider than the pane shrink their widest columns and wrap, which can look cramped on a narrow terminal. Search scans notes in memory instead of maintaining a full text index.
 
 ## License
 
