@@ -149,6 +149,7 @@ pub(crate) struct App {
     pub(crate) tag_rename_from: String,
     pub(crate) calendar_open: bool,
     pub(crate) calendar_sel: chrono::NaiveDate,
+    pub(crate) hints_open: bool,
     pub(crate) props_open: bool,
     pub(crate) props_items: Vec<(String, String)>,
     pub(crate) props_state: ListState,

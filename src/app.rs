@@ -120,6 +120,7 @@ impl App {
             tag_rename_from: String::new(),
             calendar_open: false,
             calendar_sel: chrono::Local::now().date_naive(),
+            hints_open: true,
             props_open: false,
             props_items: Vec::new(),
             props_state: ListState::default(),
@@ -2847,6 +2848,7 @@ impl App {
         [
             ("New note", 'n'),
             ("Daily note", 'd'),
+            ("Toggle hints", 'H'),
             ("Search and replace", '/'),
             ("Find in note", 'f'),
             ("Tags", 't'),
@@ -3175,6 +3177,7 @@ impl App {
                 self.prompt_open = true;
             }
             KeyCode::Char('d') => self.open_calendar(),
+            KeyCode::Char('H') => self.hints_open = !self.hints_open,
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('f') => self.open_find(),
             KeyCode::Char('t') => self.open_tags(),

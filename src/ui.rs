@@ -388,6 +388,70 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         .highlight_symbol("> ");
     frame.render_stateful_widget(back_list, back_area, &mut app.back_state);
 
+    if app.hints_open && app.editor.is_none() {
+        let w = 32u16.min(body.width.saturating_sub(2));
+        let h = 10u16.min(body.height.saturating_sub(2));
+        let popup = Rect::new(
+            body.right().saturating_sub(w + 1),
+            body.bottom().saturating_sub(h + 1),
+            w,
+            h,
+        );
+        frame.render_widget(Clear, popup);
+        let rows: Vec<(&str, &str)> = match app.focus {
+            Focus::Notes => vec![
+                ("j/k", "move"),
+                ("Enter", "fold / open"),
+                ("e", "edit"),
+                ("n", "new note"),
+                ("d", "calendar"),
+                ("t", "tags"),
+                ("?", "all keys"),
+                ("H", "hide hints"),
+            ],
+            Focus::Preview => vec![
+                ("j/k", "scroll"),
+                ("Enter", "follow link"),
+                ("e", "edit"),
+                ("?", "all keys"),
+                ("H", "hide hints"),
+            ],
+            Focus::Links => vec![
+                ("j/k", "move"),
+                ("Enter", "follow"),
+                ("Esc/h", "back"),
+                ("?", "all keys"),
+                ("H", "hide hints"),
+            ],
+            Focus::Backlinks => vec![
+                ("j/k", "move"),
+                ("Enter", "jump"),
+                ("Esc/h", "back"),
+                ("?", "all keys"),
+                ("H", "hide hints"),
+            ],
+        };
+        let lines: Vec<Line> = rows
+            .into_iter()
+            .map(|(k, d)| {
+                Line::from(vec![
+                    Span::styled(format!(" {:<8}", k), Style::new().fg(Color::Cyan)),
+                    Span::raw(d.to_string()),
+                ])
+            })
+            .collect();
+        let title = match app.focus {
+            Focus::Notes => " Keys - Notes ",
+            Focus::Preview => " Keys - Preview ",
+            Focus::Links => " Keys - Links ",
+            Focus::Backlinks => " Keys - Backlinks ",
+        };
+        frame.render_widget(
+            Paragraph::new(lines).block(Block::bordered().title(title)),
+            popup,
+        );
+    }
+
     if app.switcher_open {
         let area = frame.area();
         let w = area.width * 7 / 10;
