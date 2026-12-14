@@ -203,6 +203,7 @@ pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Ve
     let mut in_code = false;
     let mut in_front = false;
     let mut code_lang = String::new();
+    let mut callout_color: Option<Color> = None;
     let src: Vec<&str> = content.lines().collect();
     let mut skip_to = 0usize;
 
@@ -313,39 +314,41 @@ pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Ve
                 depth += 1;
                 rest = r.trim_start();
             }
+            let bar = "│ ".repeat(depth);
             if let Some(inner) = rest.strip_prefix("[!") {
                 if let Some(end) = inner.find(']') {
                     let kind = inner[..end].trim().to_lowercase();
-                    let title = inner[end + 1..]
+                    let custom = inner[end + 1..]
                         .trim_start_matches('-')
                         .trim_start_matches('+')
                         .trim();
-                    let label = if title.is_empty() {
-                        kind.to_uppercase()
+                    let (canonical, icon, color) = callout_info(&kind);
+                    callout_color = Some(color);
+                    let label = if custom.is_empty() {
+                        canonical.to_string()
                     } else {
-                        title.to_string()
-                    };
-                    let color = match kind.as_str() {
-                        "tip" | "success" | "done" => Color::Green,
-                        "warning" | "caution" | "attention" => Color::Yellow,
-                        "danger" | "error" | "bug" | "failure" => Color::Red,
-                        "example" | "quote" | "abstract" | "summary" => Color::Magenta,
-                        "info" | "todo" => Color::Blue,
-                        _ => Color::Cyan,
+                        custom.to_string()
                     };
                     let style = Style::new().fg(color).add_modifier(Modifier::BOLD);
-                    let mut spans = vec![Span::styled("| ".repeat(depth), Style::new().fg(color))];
-                    spans.push(Span::styled(format!("[!{}] {}", kind, label), style));
+                    let mut spans = vec![Span::styled(bar, Style::new().fg(color))];
+                    spans.push(Span::styled(format!("{icon} {label}"), style));
                     lines.push(Line::from(spans));
                     continue;
                 }
             }
-            let qstyle = dim.add_modifier(Modifier::ITALIC);
-            let mut spans = vec![Span::styled("| ".repeat(depth), dim)];
-            spans.extend(inline_spans(rest, qstyle, notes));
-            lines.push(Line::from(spans));
+            if let Some(color) = callout_color {
+                let mut spans = vec![Span::styled(bar, Style::new().fg(color))];
+                spans.extend(inline_spans(rest, dim.add_modifier(Modifier::ITALIC), notes));
+                lines.push(Line::from(spans));
+            } else {
+                let qstyle = dim.add_modifier(Modifier::ITALIC);
+                let mut spans = vec![Span::styled(bar, dim)];
+                spans.extend(inline_spans(rest, qstyle, notes));
+                lines.push(Line::from(spans));
+            }
             continue;
         }
+        callout_color = None;
 
         // Tasks: - [ ] and - [x]
         if let Some((done, text)) = parse_task(trimmed) {
@@ -1097,6 +1100,48 @@ fn render_table(rows: &[&str], width: usize) -> Vec<Line<'static>> {
     }
     out.push(rule('└', '┴', '┘'));
     out
+}
+
+fn callout_info(kind: &str) -> (&'static str, &'static str, Color) {
+    let canonical = match kind {
+        "abstract" | "summary" | "tldr" => "Abstract",
+        "info" => "Info",
+        "todo" => "Todo",
+        "tip" | "hint" | "important" => "Tip",
+        "success" | "check" | "done" => "Success",
+        "question" | "help" | "faq" => "Question",
+        "warning" | "caution" | "attention" => "Warning",
+        "failure" | "fail" | "missing" => "Failure",
+        "danger" | "error" => "Danger",
+        "bug" => "Bug",
+        "example" => "Example",
+        "quote" | "cite" => "Quote",
+        _ => "Note",
+    };
+    let icon = match canonical {
+        "Abstract" => "≡",
+        "Info" => "ℹ",
+        "Todo" => "☐",
+        "Tip" => "✦",
+        "Success" => "✔",
+        "Question" => "?",
+        "Warning" => "△",
+        "Failure" => "✖",
+        "Danger" => "✖",
+        "Bug" => "✸",
+        "Example" => "❯",
+        "Quote" => "❝",
+        _ => "ℹ",
+    };
+    let color = match canonical {
+        "Tip" | "Success" => Color::Green,
+        "Warning" | "Question" | "Todo" => Color::Yellow,
+        "Failure" | "Danger" | "Bug" => Color::Red,
+        "Abstract" | "Example" | "Quote" => Color::Magenta,
+        "Info" => Color::Blue,
+        _ => Color::Cyan,
+    };
+    (canonical, icon, color)
 }
 
 fn code_keywords(lang: &str) -> &'static [&'static str] {
