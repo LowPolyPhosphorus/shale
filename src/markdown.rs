@@ -242,6 +242,7 @@ pub(crate) fn render_markdown(
     let mut callout_color: Option<Color> = None;
     let src: Vec<&str> = content.lines().collect();
     let mut skip_to = 0usize;
+    IMAGE_HITS.with(|h| h.borrow_mut().clear());
 
     for (i, raw) in content.lines().enumerate() {
         if i < skip_to {
@@ -306,7 +307,13 @@ pub(crate) fn render_markdown(
 
         // Image blocks
         if let Some(spec) = image_spec(trimmed.trim()) {
-            lines.extend(render_image_lines(&spec, base, vault, width));
+            let (block, src) = render_image_lines(&spec, base, vault, width);
+            let start = lines.len();
+            let height = block.len();
+            lines.extend(block);
+            if let Some(p) = src {
+                IMAGE_HITS.with(|h| h.borrow_mut().push((start, height, p)));
+            }
             continue;
         }
 
@@ -1413,6 +1420,26 @@ fn image_cache() -> &'static std::sync::Mutex<
     CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+const QUADRANTS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+thread_local! {
+    static IMAGE_HITS: std::cell::RefCell<Vec<(usize, usize, PathBuf)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+pub(crate) fn take_image_hits() -> Vec<(usize, usize, PathBuf)> {
+    IMAGE_HITS.with(|h| std::mem::take(&mut *h.borrow_mut()))
+}
+
+fn color_dist(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
+    let dr = a.0 as i32 - b.0 as i32;
+    let dg = a.1 as i32 - b.1 as i32;
+    let db = a.2 as i32 - b.2 as i32;
+    (dr * dr + dg * dg + db * db) as u32
+}
+
 fn build_image_lines(
     path: &Path,
     width: usize,
@@ -1422,29 +1449,31 @@ fn build_image_lines(
     let iw = img.width().max(1) as usize;
     let ih = img.height().max(1) as usize;
     let width = width.max(1);
-    let mut target_w = width.min(iw).max(1);
-    let mut px_h = ((ih as f64) * (target_w as f64) / (iw as f64)).round() as usize;
-    let mut rows = ((px_h + 1) / 2).max(1);
+
+    let mut cols = width.min((iw + 1) / 2).max(1);
+    let mut rows = ((cols as f64) * (ih as f64) / (iw as f64)).round().max(1.0) as usize;
     if rows > max_rows {
-        let scale = (max_rows * 2) as f64 / px_h.max(1) as f64;
-        target_w = ((target_w as f64) * scale).round().max(8.0) as usize;
-        target_w = target_w.min(width);
-        px_h = ((ih as f64) * (target_w as f64) / (iw as f64)).round().max(2.0) as usize;
-        rows = ((px_h + 1) / 2).max(1);
+        rows = max_rows.max(1);
+        cols = ((rows as f64) * (iw as f64) / (ih as f64)).round().max(4.0) as usize;
+        cols = cols.min(width);
+        rows = ((cols as f64) * (ih as f64) / (iw as f64)).round().max(1.0) as usize;
+        rows = rows.min(max_rows);
     }
+
     let rgba = img.to_rgba8();
     let small = image::imageops::resize(
         &rgba,
-        target_w as u32,
+        (cols * 2) as u32,
         (rows * 2) as u32,
-        image::imageops::FilterType::Triangle,
+        image::imageops::FilterType::Lanczos3,
     );
-    let left = width.saturating_sub(target_w) / 2;
+    let left = width.saturating_sub(cols) / 2;
     let blend = |p: &image::Rgba<u8>| -> (u8, u8, u8) {
         let a = p[3] as u32;
         let f = |c: u8| ((c as u32 * a + 18 * (255 - a)) / 255) as u8;
         (f(p[0]), f(p[1]), f(p[2]))
     };
+
     let mut out: Vec<Line<'static>> = Vec::with_capacity(rows);
     for y in 0..rows {
         let mut spans: Vec<Span<'static>> = Vec::new();
@@ -1452,30 +1481,53 @@ fn build_image_lines(
             spans.push(Span::raw(" ".repeat(left)));
         }
         let mut run = String::new();
-        let mut cur: Option<((u8, u8, u8), (u8, u8, u8))> = None;
-        for x in 0..target_w {
-            let top = blend(small.get_pixel(x as u32, (y * 2) as u32));
-            let bot = blend(small.get_pixel(x as u32, (y * 2 + 1) as u32));
-            let px = (top, bot);
-            if cur != Some(px) {
-                if let Some((ft, fb)) = cur {
+        let mut cur: Option<(char, (u8, u8, u8), (u8, u8, u8))> = None;
+        for x in 0..cols {
+            let mut px = [(0u8, 0u8, 0u8); 4];
+            px[0] = blend(small.get_pixel((x * 2) as u32, (y * 2) as u32));
+            px[1] = blend(small.get_pixel((x * 2 + 1) as u32, (y * 2) as u32));
+            px[2] = blend(small.get_pixel((x * 2) as u32, (y * 2 + 1) as u32));
+            px[3] = blend(small.get_pixel((x * 2 + 1) as u32, (y * 2 + 1) as u32));
+
+            let mut best = (u32::MAX, px[0], px[0]);
+            for i in 0..4 {
+                for j in (i + 1)..4 {
+                    let (a, b) = (px[i], px[j]);
+                    let err = (0..4)
+                        .map(|k| color_dist(px[k], a).min(color_dist(px[k], b)))
+                        .sum::<u32>();
+                    if err < best.0 {
+                        best = (err, a, b);
+                    }
+                }
+            }
+            let (_, fg, bg) = best;
+            let mut mask = 0usize;
+            for (k, p) in px.iter().enumerate() {
+                if color_dist(*p, fg) <= color_dist(*p, bg) {
+                    mask |= 1 << k;
+                }
+            }
+            let ch = QUADRANTS[mask.min(15)];
+            if cur != Some((ch, fg, bg)) {
+                if let Some((_, f, b)) = cur {
                     spans.push(Span::styled(
                         std::mem::take(&mut run),
                         Style::new()
-                            .fg(Color::Rgb(ft.0, ft.1, ft.2))
-                            .bg(Color::Rgb(fb.0, fb.1, fb.2)),
+                            .fg(Color::Rgb(f.0, f.1, f.2))
+                            .bg(Color::Rgb(b.0, b.1, b.2)),
                     ));
                 }
-                cur = Some(px);
+                cur = Some((ch, fg, bg));
             }
-            run.push('▀');
+            run.push(ch);
         }
-        if let Some((ft, fb)) = cur {
+        if let Some((_, f, b)) = cur {
             spans.push(Span::styled(
                 run,
                 Style::new()
-                    .fg(Color::Rgb(ft.0, ft.1, ft.2))
-                    .bg(Color::Rgb(fb.0, fb.1, fb.2)),
+                    .fg(Color::Rgb(f.0, f.1, f.2))
+                    .bg(Color::Rgb(b.0, b.1, b.2)),
             ));
         }
         out.push(Line::from(spans));
@@ -1488,7 +1540,7 @@ fn render_image_lines(
     base: &Path,
     vault: &Path,
     width: usize,
-) -> Vec<Line<'static>> {
+) -> (Vec<Line<'static>>, Option<PathBuf>) {
     let (target, alt, req) = spec;
     let width = width.max(8);
     if target.starts_with("http://") || target.starts_with("https://") {
@@ -1497,31 +1549,40 @@ fn render_image_lines(
         } else {
             alt.as_str()
         };
-        return vec![Line::styled(
-            format!("[image] {label} - {target}"),
-            Style::new().fg(Color::Cyan),
-        )];
+        return (
+            vec![Line::styled(
+                format!("[image] {label} - {target}"),
+                Style::new().fg(Color::Cyan),
+            )],
+            None,
+        );
     }
     let Some(path) = resolve_image_path(base, vault, target) else {
-        return vec![Line::styled(
-            format!("[image] missing: {target}"),
-            Style::new().fg(Color::Red),
-        )];
+        return (
+            vec![Line::styled(
+                format!("[image] missing: {target}"),
+                Style::new().fg(Color::Red),
+            )],
+            None,
+        );
     };
     let target_w = req.unwrap_or(width).clamp(8, width);
-    let max_rows = (width / 3).clamp(4, 20);
+    let max_rows = (width / 3).clamp(6, 24);
     let key = (path.clone(), target_w, max_rows);
     let cache = image_cache();
     if let Ok(map) = cache.lock() {
         if let Some(v) = map.get(&key) {
-            return v.clone();
+            return (v.clone(), Some(path.clone()));
         }
     }
     let Some(lines) = build_image_lines(&path, target_w, max_rows) else {
-        return vec![Line::styled(
-            format!("[image] can't decode: {target}"),
-            Style::new().fg(Color::Red),
-        )];
+        return (
+            vec![Line::styled(
+                format!("[image] can't decode: {target}"),
+                Style::new().fg(Color::Red),
+            )],
+            None,
+        );
     };
     if let Ok(mut map) = cache.lock() {
         if map.len() > 64 {
@@ -1529,7 +1590,7 @@ fn render_image_lines(
         }
         map.insert(key, lines.clone());
     }
-    lines
+    (lines, Some(path))
 }
 
 #[cfg(test)]

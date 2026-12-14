@@ -18,6 +18,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
     let [tab_area, body, status_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
         app.tabs_area = tab_area;
+    app.clickable_images.clear();
     let tab_line = if app.tabs.is_empty() {
         Line::styled(" (no tabs) ", Style::new().fg(Color::DarkGray))
     } else {
@@ -174,6 +175,8 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         );
         let max_scroll = rendered.len().saturating_sub(1) as u16;
         app.preview_scroll = app.preview_scroll.min(max_scroll);
+        let img_hits = take_image_hits();
+        app.register_image_hits(img_hits, render_area, app.preview_scroll, 0);
         let back = app.backlinks().len();
         let live_title = format!(
             " Live preview - {}{}",
@@ -246,6 +249,8 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         app.clickable_tasks.clear();
         let max_scroll = rendered.len().saturating_sub(1) as u16;
         app.preview_scroll = app.preview_scroll.min(max_scroll);
+        let img_hits = take_image_hits();
+        app.register_image_hits(img_hits, main_area, app.preview_scroll, 0);
         app.cursor_row = app.cursor_row.min(rendered.len().saturating_sub(1));
         let visible_rows = main_area.height.saturating_sub(2) as usize;
         if app.cursor_row >= app.preview_scroll as usize + visible_rows {
@@ -308,6 +313,8 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             }
             let smax = srendered.len().saturating_sub(1) as u16;
             app.split_scroll = app.split_scroll.min(smax);
+            let img_hits = take_image_hits();
+            app.register_image_hits(img_hits, sarea, app.split_scroll, 1);
             frame.render_widget(
                 Paragraph::new(srendered)
                     .block(

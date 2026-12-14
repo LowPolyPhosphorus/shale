@@ -81,6 +81,7 @@ pub(crate) struct App {
     pub(crate) clickable_links: Vec<(u16, u16, String, usize)>,
     pub(crate) clickable_tags: Vec<(u16, u16, String)>,
     pub(crate) clickable_tasks: Vec<(u16, u16, usize)>,
+    pub(crate) clickable_images: Vec<(u16, u16, u16, u16, PathBuf, usize)>,
     pub(crate) should_quit: bool,
     pub(crate) preview_scroll: u16,
     pub(crate) scroll_memo: std::collections::HashMap<PathBuf, u16>,

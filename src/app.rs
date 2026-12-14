@@ -51,6 +51,7 @@ impl App {
             focus: Focus::Notes,
             clickable_links: Vec::new(),
             clickable_tasks: Vec::new(),
+            clickable_images: Vec::new(),
             clickable_tags: Vec::new(),
             should_quit: false,
             preview_scroll: 0,
@@ -2736,6 +2737,17 @@ impl App {
             .map(|(tx, ty, t)| (*tx, *ty, t.clone()))
         {
             self.open_tag(&tag);
+        } else if let Some((path, pane)) = self
+            .clickable_images
+            .iter()
+            .find(|(ix, iy, iw, ih, _, _)| {
+                x >= *ix && x < ix.saturating_add(*iw) && y >= *iy && y < iy.saturating_add(*ih)
+            })
+            .map(|(_, _, _, _, p, pane)| (p.clone(), *pane))
+        {
+            let pane = if self.split { pane } else { 0 };
+            if self.split { self.pane_focus = pane; }
+            self.open_image(&path);
         } else if let Some((_, _, link, pane)) = self.preview_click(x, y) {
             let pane = if self.split { pane } else { 0 };
             if self.split { self.pane_focus = pane; }
@@ -2750,6 +2762,42 @@ impl App {
             .iter()
             .find(|(lx, ly, _, _)| *lx == x && *ly == y)
             .map(|(lx, ly, link, pane)| (*lx, *ly, link.clone(), *pane))
+    }
+
+    pub(crate) fn register_image_hits(
+        &mut self,
+        hits: Vec<(usize, usize, PathBuf)>,
+        area: Rect,
+        scroll: u16,
+        pane: usize,
+    ) {
+        let top_edge = area.y as i32 + 1;
+        let bottom_edge = area.y as i32 + area.height as i32 - 1;
+        let left = area.x + 1;
+        let w = area.width.saturating_sub(2);
+        for (line, height, path) in hits {
+            let top = top_edge + line as i32 - scroll as i32;
+            let bottom = top + height as i32;
+            if bottom <= top_edge || top >= bottom_edge {
+                continue;
+            }
+            let t = top.max(top_edge) as u16;
+            let b = bottom.min(bottom_edge) as u16;
+            if b > t {
+                self.clickable_images.push((left, t, w, b - t, path, pane));
+            }
+        }
+    }
+
+    pub(crate) fn open_image(&mut self, path: &Path) {
+        #[cfg(target_os = "windows")]
+        let spawned = Command::new("explorer").arg(path).spawn();
+        #[cfg(not(target_os = "windows"))]
+        let spawned = Command::new("xdg-open").arg(path).spawn();
+        match spawned {
+            Ok(_) => self.status = format!("Opened {}", path.display()),
+            Err(e) => self.status = format!("Could not open image: {e}"),
+        }
     }
 
     pub(crate) fn backlinks(&self) -> Vec<(usize, usize, String)> {
