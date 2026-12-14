@@ -555,14 +555,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
         let ry = hd / 2.0 * 0.80;
         let r1 = if app.graph_depth >= 2 { 0.5 } else { 0.85 };
         let pos: Vec<(f64, f64)> = if app.graph_global {
-            let n = visible.len().max(1) as f64;
-            (0..visible.len())
-                .map(|i| {
-                    let a = std::f64::consts::TAU * i as f64 / n
-                        - std::f64::consts::FRAC_PI_2;
-                    (a.cos() * rx * 0.95, a.sin() * ry * 0.95)
-                })
-                .collect()
+            graph_forces(&visible, &app.graph_adj, rx, ry)
         } else {
             graph_layout(&visible, rx, ry, r1)
         };

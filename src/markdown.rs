@@ -652,6 +652,81 @@ pub(crate) fn graph_layout(visible: &[(usize, u8)], rx: f64, ry: f64, r1: f64) -
         .collect()
 }
 
+pub(crate) fn graph_forces(
+    visible: &[(usize, u8)],
+    adj: &[Vec<usize>],
+    rx: f64,
+    ry: f64,
+) -> Vec<(f64, f64)> {
+    let n = visible.len();
+    let mut pos: Vec<(f64, f64)> = (0..n)
+        .map(|i| {
+            let a = std::f64::consts::TAU * i as f64 / n.max(1) as f64;
+            (a.cos() * rx * 0.4, a.sin() * ry * 0.4)
+        })
+        .collect();
+    if n < 2 {
+        return pos;
+    }
+    let pinned = visible.iter().position(|&(_, r)| r == 0);
+    if let Some(p) = pinned {
+        pos[p] = (0.0, 0.0);
+    }
+    let mut index = std::collections::HashMap::new();
+    for (k, &(note, _)) in visible.iter().enumerate() {
+        index.insert(note, k);
+    }
+    let k = ((rx * ry) / n as f64).sqrt() * 0.55;
+    let steps = 120;
+    for step in 0..steps {
+        let mut disp = vec![(0.0f64, 0.0f64); n];
+        for i in 0..n {
+            for j in (i + 1)..n {
+                let dx = pos[i].0 - pos[j].0;
+                let dy = pos[i].1 - pos[j].1;
+                let d2 = (dx * dx + dy * dy).max(4.0);
+                let d = d2.sqrt();
+                let f = k * k / d2 * 2.5;
+                let (ux, uy) = (dx / d, dy / d);
+                disp[i].0 += ux * f;
+                disp[i].1 += ux * f;
+                disp[j].0 += uy * f;
+                disp[j].1 += uy * f;
+            }
+        }
+        for i in 0..n {
+            for &nb in &adj[visible[i].0] {
+                if let Some(&j) = index.get(&nb) {
+                    if j <= i {
+                        continue;
+                    }
+                    let dx = pos[i].0 - pos[j].0;
+                    let dy = pos[j].1 - pos[i].1;
+                    let d = (dx * dx + dy * dy).sqrt().max(4.0);
+                    let f = d / (k * 2.0);
+                    let (ux, uy) = (dx / d, dy / d);
+                    disp[i].0 += ux * f;
+                    disp[i].1 += uy * f;
+                    disp[j].0 += ux * f;
+                    disp[j].1 += uy * f; 
+                }
+            }
+        }
+        let cool = 1.0 - step as f64 / steps as f64;
+        for i in 0..n {
+            if Some(i) == pinned {
+                continue;
+            }
+            let (dx, dy) = disp[i];
+            let d = (dx * dx + dy * dy).sqrt().max(0.001);
+            let f = d.min(k * 2.0) * (0.3 + 0.7 * cool);
+            pos[i].0 = (pos[i].0 + dx / d * f).clamp(-rx, rx);
+            pos[i].1 = (pos[i].1 + dy / d * f).clamp(-ry, ry);
+        }
+    }
+    pos
+}
+
 pub(crate) fn parse_headings(content: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut in_code = false;
