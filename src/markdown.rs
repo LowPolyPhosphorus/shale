@@ -202,8 +202,13 @@ pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Ve
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut in_code = false;
     let mut in_front = false;
+    let src: Vec<&str> = content.lines().collect();
+    let mut skip_to = 0usize;
 
     for (i, raw) in content.lines().enumerate() {
+        if i < skip_to {
+            continue;
+        }
         // YAML frontmatter at the top of the file
         if i == 0 && raw.trim() == "---" {
             in_front = true;
@@ -224,8 +229,23 @@ pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Ve
             lines.push(Line::styled(raw.to_string(), dim));
             continue;
         }
-        if in_code {
-            lines.push(Line::styled(raw.to_string(), Style::new().fg(Color::Green)));
+        // GFM tables
+        if raw.contains('|')
+            && src
+                .get(i + 1)
+                .map_or(false, |l| is_table_separator(l))
+        {
+            let mut end = i + 2;
+            while end < src.len() {
+                let l = src[end];
+                if l.trim().is_empty() || !l.contains('|') {
+                    break;
+                }
+                end += 1;
+            }
+            let rows: Vec<&str> = src[i..end].to_vec();
+            lines.extend(render_table(&rows, width));
+            skip_to = end;
             continue;
         }
 
@@ -886,5 +906,181 @@ pub(crate) fn known_vaults(current: &Path) -> Vec<PathBuf> {
         }
     }
     v
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum TableAlign {
+    Left,
+    Right,
+    Center,
+}
+
+fn split_table_row(line: &str) -> Vec<String> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    t.split('|').map(|c| c.trim().to_string()).collect()
+}
+
+fn is_table_separator(line: &str) -> bool {
+    let t = line.trim();
+    if !t.contains('|') {
+        return false;
+    }
+    let cells = split_table_row(t);
+    !cells.is_empty()
+        && cells.iter().all(|c| {
+            let c = c.trim();
+            !c.is_empty()
+                && c.chars().all(|ch| ch == '-' || ch == ':')
+                && c.chars().any(|ch| ch == '-')
+        })
+}
+
+fn wrap_table_cell(text: &str, w: usize) -> Vec<String> {
+    let w = w.max(1);
+    let mut out: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let wl = word.chars().count();
+        if wl > w {
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            let mut chunk = String::new();
+            for ch in word.chars() {
+                chunk.push(ch);
+                if chunk.chars().count() == w {
+                    out.push(std::mem::take(&mut chunk));
+                }
+            }
+            line = chunk;
+        } else if line.is_empty() {
+            line = word.to_string();
+        } else if line.chars().count() + 1 + wl <= w {
+            line.push(' ');
+            line.push_str(word);
+        } else {
+            out.push(std::mem::take(&mut line));
+            line = word.to_string();
+        }
+    }
+    if !line.is_empty() {
+        out.push(line);
+    }
+    if out.is_empty() {
+        out.push(String::new());
+    }
+    out
+}
+
+fn render_table(rows: &[&str], width: usize) -> Vec<Line<'static>> {
+    if rows.len() < 2 {
+        return Vec::new();
+    }
+    let header = split_table_row(rows[0]);
+    let aligns: Vec<TableAlign> = split_table_row(rows[1])
+        .iter()
+        .map(|c| {
+            let l = c.starts_with(':');
+            let r = c.ends_with(':');
+            match (l, r) {
+                (true, true) => TableAlign::Center,
+                (false, true) => TableAlign::Right,
+                _ => TableAlign::Left,
+            }
+        })
+        .collect();
+    let body: Vec<Vec<String>> = rows[2..].iter().map(|r| split_table_row(r)).collect();
+    let ncols = header
+        .len()
+        .max(aligns.len())
+        .max(body.iter().map(|r| r.len()).max().unwrap_or(0));
+    if ncols == 0 {
+        return Vec::new();
+    }
+    let mut widths = vec![3usize; ncols];
+    for (c, cell) in header.iter().enumerate().take(ncols) {
+        widths[c] = widths[c].max(cell.chars().count());
+    }
+    for row in &body {
+        for c in 0..ncols {
+            if let Some(cell) = row.get(c) {
+                widths[c] = widths[c].max(cell.chars().count());
+            }
+        }
+    }
+    let max_total = width.saturating_sub(3 * ncols + 1).max(ncols);
+    while widths.iter().sum::<usize>() > max_total {
+        let mut idx = 0;
+        for c in 1..ncols {
+            if widths[c] > widths[idx] {
+                idx = c;
+            }
+        }
+        if widths[idx] <= 1 {
+            break;
+        }
+        widths[idx] -= 1;
+    }
+
+    let border = Style::new().fg(Color::DarkGray);
+    let mut out: Vec<Line<'static>> = Vec::new();
+
+    let rule = |left: char, mid: char, right: char| -> Line<'static> {
+        let mut s = String::new();
+        s.push(left);
+        for c in 0..ncols {
+            s.push_str(&"─".repeat(widths[c] + 2));
+            if c + 1 < ncols {
+                s.push(mid);
+            }
+        }
+        s.push(right);
+        Line::styled(s, border)
+    };
+    out.push(rule('┌', '┬', '┐'));
+
+    let push_row = |out: &mut Vec<Line<'static>>, cells: &[String], bold: bool| {
+        let wrapped: Vec<Vec<String>> = (0..ncols)
+            .map(|c| {
+                wrap_table_cell(
+                    cells.get(c).map(|s| s.as_str()).unwrap_or(""),
+                    widths[c],
+                )
+            })
+            .collect();
+        let height = wrapped.iter().map(|w| w.len()).max().unwrap_or(1);
+        for r in 0..height {
+            let mut spans: Vec<Span<'static>> = vec![Span::styled("│", border)];
+            for c in 0..ncols {
+                let txt = wrapped[c].get(r).cloned().unwrap_or_default();
+                let txt_len = txt.chars().count();
+                let pad = widths[c].saturating_sub(txt_len);
+                let (lp, rp) = match aligns.get(c).copied().unwrap_or(TableAlign::Left) {
+                    TableAlign::Left => (0, pad),
+                    TableAlign::Right => (pad, 0),
+                    TableAlign::Center => (pad / 2, pad - pad / 2),
+                };
+                let cell = format!(" {}{}{} ", " ".repeat(lp), txt, " ".repeat(rp));
+                let style = if bold {
+                    Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+                } else {
+                    Style::new()
+                };
+                spans.push(Span::styled(cell, style));
+                spans.push(Span::styled("│", border));
+            }
+            out.push(Line::from(spans));
+        }
+    };
+
+    push_row(&mut out, &header, true);
+    out.push(rule('├', '┼', '┤'));
+    for row in &body {
+        push_row(&mut out, row, false);
+    }
+    out.push(rule('└', '┴', '┘'));
+    out
 }
 
