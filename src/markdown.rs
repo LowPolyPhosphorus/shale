@@ -202,6 +202,7 @@ pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Ve
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut in_code = false;
     let mut in_front = false;
+    let mut code_lang = String::new();
     let src: Vec<&str> = content.lines().collect();
     let mut skip_to = 0usize;
 
@@ -226,7 +227,21 @@ pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Ve
         // Fenced code blocks
         if raw.trim_start().starts_with("```") {
             in_code = !in_code;
+            code_lang = if in_code {
+                raw.trim_start()
+                    .trim_start_matches('`')
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_lowercase()
+            } else {
+                String::new()
+            };
             lines.push(Line::styled(raw.to_string(), dim));
+            continue;
+        }
+        if in_code {
+            lines.push(Line::from(highlight_code(&code_lang, raw)));
             continue;
         }
         // GFM tables
@@ -1082,5 +1097,153 @@ fn render_table(rows: &[&str], width: usize) -> Vec<Line<'static>> {
     }
     out.push(rule('└', '┴', '┘'));
     out
+}
+
+fn code_keywords(lang: &str) -> &'static [&'static str] {
+    match lang {
+        "rust" | "rs" => &[
+            "fn", "let", "mut", "pub", "use", "mod", "struct", "enum", "impl", "trait", "match",
+            "if", "else", "for", "while", "loop", "return", "self", "Self", "crate", "super",
+            "where", "as", "in", "const", "static", "ref", "move", "async", "await", "dyn",
+            "unsafe", "type", "break", "continue", "true", "false", "None", "Some", "Ok", "Err",
+        ],
+        "toml" => &["true", "false"],
+        "json" => &["true", "false", "null"],
+        "bash" | "sh" | "shell" | "zsh" => &[
+            "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until",
+            "case", "esac", "function", "select", "time", "export", "local", "readonly",
+            "return", "exit", "source", "alias", "echo", "printf", "cd", "set", "unset",
+        ],
+        "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" => &[
+            "const", "let", "var", "function", "return", "if", "else", "for", "while", "class",
+            "new", "import", "export", "from", "default", "async", "await", "try", "catch",
+            "finally", "throw", "typeof", "instanceof", "null", "undefined", "true", "false",
+            "this", "switch", "case", "break", "continue", "extends", "implements", "interface",
+            "type", "enum", "public", "private", "protected", "readonly", "static",
+        ],
+        "python" | "py" => &[
+            "def", "class", "return", "if", "elif", "else", "for", "while", "import", "from",
+            "as", "try", "except", "finally", "with", "lambda", "yield", "pass", "break",
+            "continue", "and", "or", "not", "in", "is", "None", "True", "False", "self",
+            "global", "nonlocal", "raise", "assert", "del", "async", "await",
+        ],
+        "go" => &[
+            "func", "package", "import", "var", "const", "type", "struct", "interface", "map",
+            "chan", "go", "defer", "return", "if", "else", "for", "range", "switch", "case",
+            "break", "continue", "nil", "true", "false", "select", "fallthrough",
+        ],
+        "yaml" | "yml" => &["true", "false", "null", "yes", "no", "on", "off"],
+        "c" | "cpp" | "h" | "hpp" => &[
+            "int", "char", "float", "double", "void", "struct", "union", "enum", "typedef",
+            "return", "if", "else", "for", "while", "switch", "case", "break", "continue",
+            "goto", "sizeof", "const", "static", "extern", "unsigned", "signed", "long",
+            "short", "true", "false", "NULL", "class", "public", "private", "protected",
+            "namespace", "template", "new", "delete", "using", "virtual",
+        ],
+        _ => &[],
+    }
+}
+
+fn code_comment_marker(lang: &str) -> Option<&'static str> {
+    match lang {
+        "python" | "py" | "bash" | "sh" | "shell" | "zsh" | "yaml" | "yml" | "toml" => Some("#"),
+        "rust" | "rs" | "javascript" | "js" | "typescript" | "ts" | "jsx" | "tsx" | "go" | "c"
+        | "cpp" | "h" | "hpp" | "java" => Some("//"),
+        _ => None,
+    }
+}
+
+fn highlight_code(lang: &str, line: &str) -> Vec<Span<'static>> {
+    let lang = lang.to_lowercase();
+    let keywords = code_keywords(&lang);
+    let marker = code_comment_marker(&lang);
+    let chars: Vec<char> = line.chars().collect();
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let mut buf = String::new();
+    let mut i = 0usize;
+
+    let plain = Style::new();
+    let kw = Style::new().fg(Color::Magenta).add_modifier(Modifier::BOLD);
+    let string_style = Style::new().fg(Color::Green);
+    let num_style = Style::new().fg(Color::Yellow);
+    let com_style = Style::new().fg(Color::DarkGray).add_modifier(Modifier::ITALIC);
+    let key_style = Style::new().fg(Color::Cyan);
+    let key_lang = matches!(lang.as_str(), "toml" | "yaml" | "yml" | "json");
+
+    while i < chars.len() {
+        let c = chars[i];
+
+        if let Some(m) = marker {
+            let mc: Vec<char> = m.chars().collect();
+            if c == mc[0] && chars.len() >= i + mc.len() && chars[i..i + mc.len()] == mc[..] {
+                push_buf(&mut spans, &mut buf, plain);
+                let rest: String = chars[i..].iter().collect();
+                spans.push(Span::styled(rest, com_style));
+                return spans;
+            }
+        }
+
+        if c == '"' || c == '\'' || c == '`' {
+            push_buf(&mut spans, &mut buf, plain);
+            let mut j = i + 1;
+            let mut s = String::new();
+            s.push(c);
+            while j < chars.len() {
+                let ch = chars[j];
+                s.push(ch);
+                if ch == '\\' && j + 1 < chars.len() {
+                    s.push(chars[j + 1]);
+                    j += 2;
+                    continue;
+                }
+                j += 1;
+                if ch == c {
+                    break;
+                }
+            }
+            spans.push(Span::styled(s, string_style));
+            i = j;
+            continue;
+        }
+
+        if c.is_ascii_digit() {
+            push_buf(&mut spans, &mut buf, plain);
+            let mut j = i;
+            let mut s = String::new();
+            while j < chars.len()
+                && (chars[j].is_ascii_alphanumeric() || chars[j] == '_' || chars[j] == '.')
+            {
+                s.push(chars[j]);
+                j += 1;
+            }
+            spans.push(Span::styled(s, num_style));
+            i = j;
+            continue;
+        }
+
+        if c.is_alphanumeric() || c == '_' {
+            let mut j = i;
+            let mut word = String::new();
+            while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
+                word.push(chars[j]);
+                j += 1;
+            }
+            let is_kw = keywords.contains(&word.as_str());
+            let is_key = key_lang && j < chars.len() && chars[j] == ':';
+            if is_kw || is_key {
+                push_buf(&mut spans, &mut buf, plain);
+                spans.push(Span::styled(word, if is_kw { kw } else { key_style }));
+            } else {
+                buf.push_str(&word);
+            }
+            i = j;
+            continue;
+        }
+
+        buf.push(c);
+        i += 1;
+    }
+    push_buf(&mut spans, &mut buf, plain);
+    spans
 }
 
