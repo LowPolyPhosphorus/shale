@@ -54,6 +54,8 @@ impl App {
             clickable_tags: Vec::new(),
             should_quit: false,
             preview_scroll: 0,
+            scroll_memo: std::collections::HashMap::new(),
+            last_preview_note: None,
             cursor_row: 0,
             history: Vec::new(),
             forward: Vec::new(),
@@ -280,6 +282,8 @@ impl App {
             self.split_scroll = scroll;
         } else {
             self.preview_scroll = scroll;
+            let path = self.notes[idx].path.clone();
+            self.scroll_memo.insert(path, scroll);
         }
     }
 

@@ -83,6 +83,8 @@ pub(crate) struct App {
     pub(crate) clickable_tasks: Vec<(u16, u16, usize)>,
     pub(crate) should_quit: bool,
     pub(crate) preview_scroll: u16,
+    pub(crate) scroll_memo: std::collections::HashMap<PathBuf, u16>,
+    pub(crate) last_preview_note: Option<PathBuf>,
     pub(crate) cursor_row: usize,
     pub(crate) history: Vec<usize>,
     pub(crate) forward: Vec<usize>,
