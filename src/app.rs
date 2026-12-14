@@ -2651,6 +2651,33 @@ impl App {
                 }
             }
         }
+        let target = &self.notes[sel];
+        let mut names: Vec<String> = vec![target.name.to_lowercase()];
+        names.extend(
+            parse_aliases(&target.content)
+                .into_iter()
+                .map(|a| a.to_lowercase()),
+        );
+        names.retain(|s| s.chars().count() >= 3);
+        if !names.is_empty() {
+            for (i, n) in self.notes.iter().enumerate() {
+                if i == sel || out.iter().any(|(j, _, _)| *j == i) {
+                    continue;
+                }
+                let found = n.content.lines().enumerate().find(|(_, line)| {
+                    let low = line.to_lowercase();
+                    names.iter().any(|nm| low.contains(nm.as_str()))
+                });
+                let Some((ln, line)) = found else { continue };
+                let clean: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+                let mut snippet: String = clean.chars().take(80).collect();
+                if clean.chars().count() > 80 {
+                    snippet.push_str("...");
+                }
+                snippet.insert_str(0, "≈ ");
+                out.push((i, ln, snippet));
+            }
+        }
         out
     }
 
