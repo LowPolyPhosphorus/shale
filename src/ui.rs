@@ -350,7 +350,16 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             ListItem::new(label)
         })
         .collect();
-    let back_title = format!(" Backlinks ({}) ", backs.len());
+    let mentions = app
+        .backlinks()
+        .iter()
+        .filter(|(_, _, s)| s.starts_with("≈ "))
+        .count();
+    let back_title = if mentions > 0 {
+        format!(" Backlinks ({}, {}≈ mentions) ", backs.len(), mentions)
+    } else {
+        format!(" Backlinks ({}) ", backs.len())
+    };
     let back_list = List::new(backs)
         .block(
             Block::bordered()
