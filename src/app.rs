@@ -2964,10 +2964,38 @@ impl App {
                         .back_state
                         .selected()
                         .and_then(|i| self.backlinks().get(i).cloned());
-                    if let Some((note_idx, ln, _)) = target {
+                    if let Some((note_idx, ln, snippet)) = target {
+                        let cur_name = self
+                            .selected_note()
+                            .map(|n| n.name.clone())
+                            .unwrap_or_default();
                         let p = if self.split { self.pane_focus } else { 0 };
                         self.pane_jump_to(p, note_idx);
                         self.scroll_to_line(note_idx, ln);
+                        if snippet.starts_with("≈ ") && !cur_name.is_empty() {
+                            let mut lines: Vec<String> = self.notes[note_idx]
+                                .content
+                                .lines()
+                                .map(|l| l.to_string())
+                                .collect();
+                            let re = 
+                                Regex::new(&format!("(?i){}", regex::escape(&cur_name))).unwrap();
+                            if let Some(line) = lines.get_mut(ln) {
+                                if let Some(m) = re.find(line) {
+                                    let (s, e) = (m.start(), m.end());
+                                    let hit = line[s..e].to_string();
+                                    line.replace_range(s..e, &format!("[[{}]]", hit));
+                                }
+                            }
+                            let new = format!("{}\n", lines.join("\n"));
+                            if fs::write(&self.notes[note_idx].path, &new).is_ok() {
+                                self.notes[note_idx].content = new;
+                                self.notes[note_idx].links = 
+                                    parse_links(&self.notes[note_idx].content);
+                                self.status =
+                                    format!("Linked mention in {}", self.notes[note_idx].name);
+                            }
+                        }
                     }
                 } else if self.focus == Focus::Notes {
                     self.toggle_folder();
