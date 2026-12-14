@@ -510,6 +510,8 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             " Move note to folder (vault-relative, Enter = move, Esc = cancel) "
         } else if app.prompt_rename {
             " Rename note (Enter = save, Esc = cancel) "
+        } else if app.prompt_tag {
+            " Rename tag (Enter = save, Esc = cancel) "
         } else {
             " New note name (Enter = create, Esc = cancel) "
         };

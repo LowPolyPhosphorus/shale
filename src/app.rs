@@ -115,6 +115,8 @@ impl App {
             confirm_delete: false,
             prompt_rename: false,
             prompt_move: false,
+            prompt_tag: false,
+            tag_rename_from: String::new(),
             props_open: false,
             props_items: Vec::new(),
             props_state: ListState::default(),
@@ -1043,6 +1045,20 @@ impl App {
             }
             KeyCode::Down | KeyCode::Char('j') => self.tag_state.select_next(),
             KeyCode::Up | KeyCode::Char('k') => self.tag_state.select_previous(),
+            KeyCode::Char('r') if self.tag_stage.is_none() => {
+                let picked = self
+                    .tag_state
+                    .selected()
+                    .and_then(|i| self.tag_list.get(i))
+                    .map(|(t, _)| t.clone());
+                if let Some(tag) = picked {
+                    self.tag_rename_from = tag.clone();
+                    self.prompt_text = tag;
+                    self.prompt_tag = true;
+                    self.prompt_open = true;
+                    self.tag_open = false;
+                }
+            }
             KeyCode::Enter => {
                 let Some(sel) = self.tag_state.selected() else { return };
                 match self.tag_stage {
@@ -1624,6 +1640,40 @@ impl App {
             }
         }
         updated
+    }
+
+    pub(crate) fn rename_tag(&mut self, from: &str, to: &str) {
+        let from = from.trim().trim_start_matches('#').to_lowercase();
+        let to = to.trim().trim_start_matches('#');
+        if from.is_empty() || to.is_empty() || from == to.to_lowercase() {
+            return;
+        }
+        let re = Regex::new(&format!("(?i)#{}", regex::escape(&from))).unwrap();
+        let mut changed = 0usize;
+        for i in 0..self.notes.len() {
+            let text = self.notes[i].content.clone();
+            let body = re
+                .replace_all(&text, |caps: &regex::Captures| {
+                    let end = caps.get(0).map_or(0, |m| m.end());
+                    let continues = text[end..].chars().next().map_or(false, |c| {
+                        c.is_alphanumeric() || c == '_' || c == '-' || c == '/'
+                    });
+                    if continues {
+                        caps[0].to_string()
+                    } else {
+                        format!("#{}", to)
+                    }
+                })
+                .into_owned();
+            let out = rename_front_tag(&body, &from, to);
+            if out != text && fs::write(&self.notes[i].path, &out).is_ok() {
+                self.notes[i].content = out;
+                self.notes[i].links = parse_links(&self.notes[i].content);
+                changed += 1;
+            }
+        }
+        self.refresh_after_edit();
+        self.status = format!("Renamed #{} to #{} in {} notes", from, to, changed);
     }
 
     pub(crate) fn rename_selected(&mut self, new_name: &str) {
@@ -2252,6 +2302,7 @@ impl App {
                 self.prompt_prop = false;
                 self.prompt_move = false;
                 self.prompt_rename = false;
+                self.prompt_tag = false;
             }
             KeyCode::Enter => {
                 let name = std::mem::take(&mut self.prompt_text);
@@ -2271,6 +2322,11 @@ impl App {
                 } else if self.prompt_rename {
                     self.prompt_rename = false;
                     self.rename_selected(&name); 
+                } else if self.prompt_tag {
+                    self.prompt_tag = false;
+                    let from = std::mem::take(&mut self.tag_rename_from);
+                    self.rename_tag(&from, &name);
+                    self.open_tags();
                 } else {
                     self.create_note(&name);
                 }

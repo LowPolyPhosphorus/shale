@@ -628,6 +628,58 @@ pub(crate) fn parse_tags(content: &str) -> Vec<String> {
     tags
 }
 
+pub(crate) fn rename_front_tag(content: &str, from: &str, to: &str) -> String {
+    let Some(rest) = content.strip_prefix("---") else {
+        return content.to_string();
+    };
+    let Some(end) = rest.find("\n---") else {
+        return content.to_string();
+    };
+    let (front, tail) = rest.split_at(end);
+    let mut out = String::from("---");
+    let mut in_tags = false;
+    for line in front.lines() {
+        let t = line.trim();
+        let mut new_line = line.to_string();
+        if let Some(raw) = t.strip_prefix("tags:") {
+            in_tags = true;
+            if raw.contains('[') && raw.contains(']') {
+                if let (Some(a), Some(b)) = (t.find('['), t.rfind(']')) {
+                    let items: Vec<String> = t[a + 1..b]
+                        .split(',')
+                        .map(|x| {
+                            let v = x.trim().trim_matches(|c| c == '"' || c == '\'');
+                            if v.eq_ignore_ascii_case(from) {
+                                to.to_string()
+                            } else {
+                                x.trim().to_string()
+                            }
+                        })
+                        .collect();
+                    new_line = format!("tags: [{}]", items.join(", "));
+                }
+            } else if raw
+                .trim()
+                .trim_matches(|c| c == '"' || c == '\'')
+                .eq_ignore_ascii_case(from)
+            {
+                new_line = format!("tags: {}", to);
+            }
+        } else if in_tags && t.starts_with("- ") {
+            let v = t.trim_start_matches("- ").trim();
+            if v.trim_matches(|c| c == '"' || c == '\'').eq_ignore_ascii_case(from) {
+                new_line = format!("- {}", to);
+            }
+        } else if !t.is_empty() {
+            in_tags = false;
+        }
+        out.push('\n');
+        out.push_str(&new_line);
+    }
+    out.push_str(tail);
+    out
+}
+
 pub(crate) fn graph_layout(visible: &[(usize, u8)], rx: f64, ry: f64, r1: f64) -> Vec<(f64, f64)> {
     let n1 = visible.iter().filter(|(_, r)| *r == 1).count();
     let n2 = visible.iter().filter(|(_, r)| *r == 2).count();
