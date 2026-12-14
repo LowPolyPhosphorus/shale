@@ -161,7 +161,17 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             .map(|ta| ta.lines().join("\n"))
             .unwrap_or_default();
         let expanded = expand_embeds(&draft, &app.notes, 0);
-        let rendered = render_markdown(&expanded, render_area.width.saturating_sub(2) as usize, &app.notes);
+        let ndir = app
+            .selected_note()
+            .and_then(|n| n.path.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| app.vault.clone());
+        let rendered = render_markdown(
+            &expanded,
+            render_area.width.saturating_sub(2) as usize,
+            &app.notes,
+            &ndir,
+            &app.vault,
+        );
         let max_scroll = rendered.len().saturating_sub(1) as u16;
         app.preview_scroll = app.preview_scroll.min(max_scroll);
         let back = app.backlinks().len();
@@ -220,7 +230,17 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             ),
         };
         let expanded = expand_embeds(&content, &app.notes, 0);
-        let mut rendered =render_markdown(&expanded, main_area.width.saturating_sub(2) as usize, &app.notes);
+        let ndir = app
+            .selected_note()
+            .and_then(|n| n.path.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| app.vault.clone());
+        let mut rendered = render_markdown(
+            &expanded,
+            main_area.width.saturating_sub(2) as usize,
+            &app.notes,
+            &ndir,
+            &app.vault,
+        );
         app.clickable_links.clear();
         app.clickable_tags.clear();
         app.clickable_tasks.clear();
@@ -260,7 +280,18 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
                 None => (" Split ".to_string(), "No note pinned. Press | to pin current note.".to_string()),
             };
             let sexp = expand_embeds(&scontent, &app.notes, 0);
-            let mut srendered = render_markdown(&sexp, sarea.width.saturating_sub(2) as usize, &app.notes);
+            let sdir = app
+                .split_idx
+                .and_then(|i| app.notes.get(i))
+                .and_then(|n| n.path.parent().map(|p| p.to_path_buf()))
+                .unwrap_or_else(|| app.vault.clone());
+            let mut srendered = render_markdown(
+                &sexp,
+                sarea.width.saturating_sub(2) as usize,
+                &app.notes,
+                &sdir,
+                &app.vault,
+            );
             app.split_cursor = app.split_cursor.min(srendered.len().saturating_sub(1));
             let svisible = sarea.height.saturating_sub(2) as usize;
             if app.split_cursor >= app.split_scroll as usize + svisible {

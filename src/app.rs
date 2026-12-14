@@ -283,7 +283,19 @@ impl App {
             .take(ln)
             .collect::<Vec<_>>()
             .join("\n");
-        let scroll = render_markdown(&prefix, self.preview_width, &self.notes).len() as u16;
+        let dir = self.notes[idx]
+            .path
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| self.vault.clone());
+        let scroll = render_markdown(
+            &prefix,
+            self.preview_width,
+            &self.notes,
+            &dir,
+            &self.vault,
+        )
+        .len() as u16;
         if self.split && self.pane_focus == 1 {
             self.split_scroll = scroll;
         } else {

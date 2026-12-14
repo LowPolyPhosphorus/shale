@@ -64,6 +64,36 @@ pub(crate) fn inline_spans(text: &str, base: Style, notes: &[Note]) -> Vec<Span<
             }
         }
 
+        // ![alt](path) / ![[image]] inline image placeholder
+        if c == '!' && chars.get(i + 1) == Some(&'[') {
+            if chars.get(i + 2) == Some(&'[') {
+                if let Some(end) = find_close(&chars, i + 3, &[']', ']']) {
+                    push_buf(&mut spans, &mut buf, base);
+                    let inner: String = chars[i + 3..end].iter().collect();
+                    let target = inner.split('|').next().unwrap_or(&inner).trim();
+                    spans.push(Span::styled(format!("[image: {target}]"), base.fg(Color::Cyan)));
+                    i = end + 2;
+                    continue;
+                }
+            } else if let Some(close_br) = find_close(&chars, i + 2, &[']']) {
+                if chars.get(close_br + 1) == Some(&'(') {
+                    if let Some(close_par) = find_close(&chars, close_br + 2, &[')']) {
+                        push_buf(&mut spans, &mut buf, base);
+                        let alt: String = chars[i + 2..close_br].iter().collect();
+                        let alt = alt.split('|').next().unwrap_or(&alt).trim();
+                        let label = if alt.is_empty() {
+                            "image".to_string()
+                        } else {
+                            format!("image: {alt}")
+                        };
+                        spans.push(Span::styled(format!("[{label}]"), base.fg(Color::Cyan)));
+                        i = close_par + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
         // [text](note.md)
         if c == '['
             && chars.get(i + 1) != Some(&'[')
@@ -156,7 +186,7 @@ pub(crate) fn expand_embeds(content: &str, notes: &[Note], depth: u8) -> String 
         let raw = caps[1].trim();
         let (target, heading) = raw.split_once('#').unwrap_or((raw, ""));
         let Some(idx) = resolve_link(notes, target) else {
-            return format!("Missing embed: [[{raw}]]");
+            return caps[0].to_string();
         };
         let text = notes[idx].content.as_str();
         if heading.is_empty() {
@@ -197,7 +227,13 @@ pub(crate) fn expand_embeds(content: &str, notes: &[Note], depth: u8) -> String 
     .into_owned()
 }
 
-pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Vec<Line<'static>> {
+pub(crate) fn render_markdown(
+    content: &str,
+    width: usize,
+    notes: &[Note],
+    base: &Path,
+    vault: &Path,
+) -> Vec<Line<'static>> {
     let dim = Style::new().fg(Color::DarkGray);
     let mut lines: Vec<Line<'static>> = Vec::new();
     let mut in_code = false;
@@ -267,6 +303,12 @@ pub(crate) fn render_markdown(content: &str, width: usize, notes: &[Note]) -> Ve
 
         let trimmed = raw.trim_start();
         let indent = &raw[..raw.len() - trimmed.len()];
+
+        // Image blocks
+        if let Some(spec) = image_spec(trimmed.trim()) {
+            lines.extend(render_image_lines(&spec, base, vault, width));
+            continue;
+        }
 
         // Horizontal rule (***, ---, ___)
         let t = trimmed.trim();
@@ -1292,3 +1334,248 @@ fn highlight_code(lang: &str, line: &str) -> Vec<Span<'static>> {
     spans
 }
 
+fn image_spec(line: &str) -> Option<(String, String, Option<usize>)> {
+    if let Some(rest) = line.strip_prefix("![[") {
+        if let Some(inner) = rest.strip_suffix("]]") {
+            let (name, w) = match inner.split_once('|') {
+                Some((n, w)) => (n, Some(w)),
+                None => (inner, None),
+            };
+            let name = name.split('#').next().unwrap_or(name).trim();
+            if name.is_empty() {
+                return None;
+            }
+            let w = w.and_then(|s| s.trim().parse::<usize>().ok());
+            let alt = Path::new(name)
+                .file_stem()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| name.to_string());
+            return Some((name.to_string(), alt, w));
+        }
+    }
+    if let Some(rest) = line.strip_prefix("![") {
+        if let Some(mid) = rest.find("](") {
+            if rest.ends_with(')') {
+                let alt_raw = &rest[..mid];
+                let target = rest[mid + 2..rest.len() - 1].trim();
+                if target.is_empty() {
+                    return None;
+                }
+                let (alt, w) = match alt_raw.split_once('|') {
+                    Some((a, w)) => (a, Some(w)),
+                    None => (alt_raw, None),
+                };
+                let w = w.and_then(|s| s.trim().parse::<usize>().ok());
+                return Some((target.to_string(), alt.to_string(), w));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_image_path(base: &Path, vault: &Path, target: &str) -> Option<PathBuf> {
+    let t = target.trim().trim_start_matches("./");
+    let p = Path::new(t);
+    if p.is_absolute() {
+        return if p.is_file() {
+            Some(p.to_path_buf())
+        } else {
+            None
+        };
+    }
+    for root in [base, vault] {
+        let cand = root.join(p);
+        if cand.is_file() {
+            return Some(cand);
+        }
+    }
+    let name = p.file_name()?;
+    for e in WalkDir::new(vault)
+        .max_depth(6)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        if e.file_type().is_file() && e.file_name() == name {
+            return Some(e.path().to_path_buf());
+        }
+    }
+    None
+}
+
+fn image_cache() -> &'static std::sync::Mutex<
+    std::collections::HashMap<(PathBuf, usize, usize), Vec<Line<'static>>>,
+> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<
+            std::collections::HashMap<(PathBuf, usize, usize), Vec<Line<'static>>>,
+        >,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn build_image_lines(
+    path: &Path,
+    width: usize,
+    max_rows: usize,
+) -> Option<Vec<Line<'static>>> {
+    let img = image::open(path).ok()?;
+    let iw = img.width().max(1) as usize;
+    let ih = img.height().max(1) as usize;
+    let width = width.max(1);
+    let mut target_w = width.min(iw).max(1);
+    let mut px_h = ((ih as f64) * (target_w as f64) / (iw as f64)).round() as usize;
+    let mut rows = ((px_h + 1) / 2).max(1);
+    if rows > max_rows {
+        let scale = (max_rows * 2) as f64 / px_h.max(1) as f64;
+        target_w = ((target_w as f64) * scale).round().max(8.0) as usize;
+        target_w = target_w.min(width);
+        px_h = ((ih as f64) * (target_w as f64) / (iw as f64)).round().max(2.0) as usize;
+        rows = ((px_h + 1) / 2).max(1);
+    }
+    let rgba = img.to_rgba8();
+    let small = image::imageops::resize(
+        &rgba,
+        target_w as u32,
+        (rows * 2) as u32,
+        image::imageops::FilterType::Triangle,
+    );
+    let left = width.saturating_sub(target_w) / 2;
+    let blend = |p: &image::Rgba<u8>| -> (u8, u8, u8) {
+        let a = p[3] as u32;
+        let f = |c: u8| ((c as u32 * a + 18 * (255 - a)) / 255) as u8;
+        (f(p[0]), f(p[1]), f(p[2]))
+    };
+    let mut out: Vec<Line<'static>> = Vec::with_capacity(rows);
+    for y in 0..rows {
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        if left > 0 {
+            spans.push(Span::raw(" ".repeat(left)));
+        }
+        let mut run = String::new();
+        let mut cur: Option<((u8, u8, u8), (u8, u8, u8))> = None;
+        for x in 0..target_w {
+            let top = blend(small.get_pixel(x as u32, (y * 2) as u32));
+            let bot = blend(small.get_pixel(x as u32, (y * 2 + 1) as u32));
+            let px = (top, bot);
+            if cur != Some(px) {
+                if let Some((ft, fb)) = cur {
+                    spans.push(Span::styled(
+                        std::mem::take(&mut run),
+                        Style::new()
+                            .fg(Color::Rgb(ft.0, ft.1, ft.2))
+                            .bg(Color::Rgb(fb.0, fb.1, fb.2)),
+                    ));
+                }
+                cur = Some(px);
+            }
+            run.push('▀');
+        }
+        if let Some((ft, fb)) = cur {
+            spans.push(Span::styled(
+                run,
+                Style::new()
+                    .fg(Color::Rgb(ft.0, ft.1, ft.2))
+                    .bg(Color::Rgb(fb.0, fb.1, fb.2)),
+            ));
+        }
+        out.push(Line::from(spans));
+    }
+    Some(out)
+}
+
+fn render_image_lines(
+    spec: &(String, String, Option<usize>),
+    base: &Path,
+    vault: &Path,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let (target, alt, req) = spec;
+    let width = width.max(8);
+    if target.starts_with("http://") || target.starts_with("https://") {
+        let label = if alt.is_empty() {
+            target.as_str()
+        } else {
+            alt.as_str()
+        };
+        return vec![Line::styled(
+            format!("[image] {label} - {target}"),
+            Style::new().fg(Color::Cyan),
+        )];
+    }
+    let Some(path) = resolve_image_path(base, vault, target) else {
+        return vec![Line::styled(
+            format!("[image] missing: {target}"),
+            Style::new().fg(Color::Red),
+        )];
+    };
+    let target_w = req.unwrap_or(width).clamp(8, width);
+    let max_rows = (width / 3).clamp(4, 20);
+    let key = (path.clone(), target_w, max_rows);
+    let cache = image_cache();
+    if let Ok(map) = cache.lock() {
+        if let Some(v) = map.get(&key) {
+            return v.clone();
+        }
+    }
+    let Some(lines) = build_image_lines(&path, target_w, max_rows) else {
+        return vec![Line::styled(
+            format!("[image] can't decode: {target}"),
+            Style::new().fg(Color::Red),
+        )];
+    };
+    if let Ok(mut map) = cache.lock() {
+        if map.len() > 64 {
+            map.clear();
+        }
+        map.insert(key, lines.clone());
+    }
+    lines
+}
+
+#[cfg(test)]
+mod render_tests {
+    use super::*;
+
+    fn n(content: &str) -> Note {
+        Note {
+            name: "n".into(),
+            path: PathBuf::from("n.md"),
+            content: content.into(),
+            links: vec![],
+            modified: std::time::SystemTime::UNIX_EPOCH,
+            rel: "n.md".into(),
+        }
+    }
+
+    #[test]
+    fn renders_table_code_callout() {
+        let md = "| A | B |\n|---|---|\n| 1 | 2 |\n\n```rust\nlet x = 1; // hi\n```\n\n> [!tip] Hello\n> body\n";
+        let notes = vec![n(md)];
+        let lines = render_markdown(md, 60, &notes, Path::new("."), Path::new("."));
+        let text: Vec<String> = lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.to_string()).collect())
+            .collect();
+        for t in &text {
+            println!("{t}");
+        }
+        assert!(text.iter().any(|t| t.contains("┌")));
+        assert!(text.iter().any(|t| t.contains("✦ Hello")));
+        assert!(text.iter().any(|t| t.contains("let x = 1;")));
+    }
+
+    #[test]
+    fn renders_image() {
+        let path = std::env::temp_dir().join("shale_test_img.png");
+        let mut img = image::RgbImage::new(8, 8);
+        for (x, y, p) in img.enumerate_pixels_mut() {
+            *p = image::Rgb([(x * 30) as u8, (y * 30) as u8, 120]);
+        }
+        img.save(&path).unwrap();
+        let md = format!("![[{}|20]]", path.display());
+        let notes = vec![n(&md)];
+        let lines = render_markdown(&md, 40, &notes, Path::new("."), Path::new("."));
+        assert!(!lines.is_empty());
+        assert!(lines.iter().all(|l| !l.spans.is_empty()));
+    }
+}
