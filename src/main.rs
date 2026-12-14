@@ -9,7 +9,7 @@ pub(crate) use std::{env, fs, io, path::{Path, PathBuf}};
 pub(crate) use ratatui::{
     crossterm::{
         event::{
-            self, Event, KeyCode, KeyEvent,
+            self, Event, KeyCode, KeyEvent, KeyEventKind,
             KeyModifiers, MouseButton, MouseEventKind,
         },
     },
@@ -252,7 +252,7 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> io::Result<()> {
 
         if event::poll(Duration::from_millis(250))? {
             match event::read()? {
-                Event::Key(key) => app.handle_key(key.code),
+                Event::Key(key) if key.kind != KeyEventKind::Release => app.handle_key(key.code),
                 Event::Mouse(m) => {
                     match m.kind {
                         MouseEventKind::Down(MouseButton::Left) => app.handle_click(m.column, m.row),
