@@ -1008,7 +1008,7 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
             .highlight_symbol("> ");
         frame.render_stateful_widget(list, list_area, &mut app.palette_state);
     }
-    let cur = app.selected_notes().map(|n| n.path.clone());
+    let cur = app.selected_note().map(|n| n.path.clone());
     if let Some(p) = cur {
         app.scroll_memo.insert(p, app.preview_scroll);
     }
