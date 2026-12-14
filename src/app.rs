@@ -55,6 +55,7 @@ impl App {
             should_quit: false,
             preview_scroll: 0,
             scroll_memo: std::collections::HashMap::new(),
+            cursor_memo: std::collections::HashMap::new(),
             last_preview_note: None,
             cursor_row: 0,
             history: Vec::new(),

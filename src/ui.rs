@@ -1,6 +1,20 @@
 use crate::*;
 
 pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
+    let cur_path = app.selected_note().map(|n| n.path.clone());
+    if app.last_preview_note != cur_path {
+        app.preview_scroll = cur_path
+            .as_ref()
+            .and_then(|p| app.scroll_memo.get(p))
+            .copied()
+            .unwrap_or(0);
+        app.cursor_row = cur_path
+            .as_ref()
+            .and_then(|p| app.cursor_memo.get(p))
+            .copied()
+            .unwrap_or(0);
+        app.last_preview_note = cur_path;
+    }
     let [tab_area, body, status_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(3), Constraint::Length(1)]).areas(frame.area());
         app.tabs_area = tab_area;
@@ -1012,7 +1026,8 @@ pub(crate) fn ui(frame: &mut Frame, app: &mut App) {
     }
     let cur = app.selected_note().map(|n| n.path.clone());
     if let Some(p) = cur {
-        app.scroll_memo.insert(p, app.preview_scroll);
+        app.scroll_memo.insert(p.clone(), app.preview_scroll);
+        app.cursor_memo.insert(p, app.cursor_row);
     }
 }
 
